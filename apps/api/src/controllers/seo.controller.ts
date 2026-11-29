@@ -1,0 +1,71 @@
+import { SITEMAP_CHUNK_SIZE, seoLandingQuerySchema, seoResolveQuerySchema, sitemapParamsSchema, sitemapQuerySchema } from '@jobsetu/shared';
+import type { Request, Response } from 'express';
+import { env } from '../config/env';
+import { landingPage } from '../services/seo/landing';
+import { seoOverview } from '../services/seo/overview';
+import { robotsTxt } from '../services/seo/robots';
+import { resolveSlug } from '../services/seo/redirects';
+import { pageOf, sitemapEntries, sitemapIndexXml, sitemapUrlsetXml } from '../services/seo/sitemap';
+import { seoSettings } from '../services/seo/settings';
+import { ApiError } from '../utils/api-error';
+import { sendSuccess } from '../utils/api-response';
+
+/** Search engines may cache these for an hour; a changed page is picked up on the next crawl. */
+const CRAWL_CACHE = 'public, max-age=3600';
+
+export const seoController = {
+  /** Public SEO switches the web app reads to decide robots meta tags. */
+  async config(_req: Request, res: Response) {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    sendSuccess(res, await seoSettings());
+  },
+
+  async robots(_req: Request, res: Response) {
+    const settings = await seoSettings();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', CRAWL_CACHE);
+    res.send(robotsTxt(env.WEB_APP_URL, settings.indexingEnabled));
+  },
+
+  async sitemapIndex(_req: Request, res: Response) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', CRAWL_CACHE);
+    res.send(await sitemapIndexXml(env.WEB_APP_URL));
+  },
+
+  /** One file of a sitemap kind. Asking for a page beyond the last one is a 404, as search engines expect. */
+  async sitemapFile(req: Request, res: Response) {
+    const { kind } = sitemapParamsSchema.parse(req.params);
+    const { page } = sitemapQuerySchema.parse(req.query);
+    const entries = await sitemapEntries(kind);
+    const pages = Math.max(1, Math.ceil(entries.length / SITEMAP_CHUNK_SIZE));
+    if (page > pages) throw ApiError.notFound('Sitemap page');
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', CRAWL_CACHE);
+    res.send(sitemapUrlsetXml(env.WEB_APP_URL, pageOf(entries, page)));
+  },
+
+  /** Decides what an old or removed address should do: serve, redirect, gone (410), or not found. */
+  async resolve(req: Request, res: Response) {
+    const { type, slug } = seoResolveQuerySchema.parse(req.query);
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    const result = await resolveSlug(type, slug);
+    if (result.status === 'gone') {
+      res.status(410);
+      return sendSuccess(res, { status: 'gone' }, 410);
+    }
+    if (result.status === 'not_found') throw ApiError.notFound(type);
+    return sendSuccess(res, result);
+  },
+
+  async landing(req: Request, res: Response) {
+    const query = seoLandingQuerySchema.parse(req.query);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    sendSuccess(res, await landingPage(query));
+  },
+
+  async overview(_req: Request, res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    sendSuccess(res, await seoOverview());
+  },
+};

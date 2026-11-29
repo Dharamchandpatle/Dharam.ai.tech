@@ -1,0 +1,196 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * JobSetu design tokens. Documented in docs/DESIGN_SYSTEM.md.
+ * Light is the default theme. Colours are OKLCH so steps stay perceptually even.
+ *  - primary  "setu blue": trust and action. Used for CTAs, links and focus.
+ *  - accent   marigold: sparingly, for Featured and highlight moments only.
+ *  - surface  a faint cool neutral for panels, so cards read against white.
+ */
+:root {
+  --radius: 0.75rem;
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.22 0.03 262);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.03 262);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.03 262);
+
+  --surface: oklch(0.985 0.004 250);
+  --muted: oklch(0.965 0.006 250);
+  --muted-foreground: oklch(0.5 0.02 258);
+
+  --primary: oklch(0.47 0.18 266);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-hover: oklch(0.41 0.18 266);
+  --primary-soft: oklch(0.955 0.025 266);
+
+  --secondary: oklch(0.965 0.006 250);
+  --secondary-foreground: oklch(0.28 0.04 262);
+
+  --accent: oklch(0.84 0.14 80);
+  --accent-foreground: oklch(0.3 0.07 60);
+  --accent-soft: oklch(0.965 0.04 85);
+
+  --destructive: oklch(0.6 0.2 27);
+  --destructive-soft: oklch(0.96 0.02 27);
+  --success: oklch(0.56 0.13 155);
+  --success-soft: oklch(0.965 0.03 155);
+
+  --border: oklch(0.92 0.006 255);
+  --input: oklch(0.9 0.008 255);
+  --ring: oklch(0.55 0.18 266);
+
+  --elevation-xs: 0 1px 2px oklch(0.2 0.03 262 / 0.05);
+  --elevation-card: 0 1px 2px oklch(0.2 0.03 262 / 0.04), 0 2px 8px -3px oklch(0.2 0.03 262 / 0.07);
+  --elevation-lift: 0 16px 36px -16px oklch(0.3 0.09 266 / 0.25), 0 2px 6px oklch(0.2 0.03 262 / 0.05);
+  --elevation-pop: 0 24px 56px -18px oklch(0.2 0.03 262 / 0.28);
+}
+
+.dark {
+  --background: oklch(0.17 0.02 265);
+  --foreground: oklch(0.96 0.005 255);
+  --card: oklch(0.21 0.025 265);
+  --card-foreground: oklch(0.96 0.005 255);
+  --popover: oklch(0.21 0.025 265);
+  --popover-foreground: oklch(0.96 0.005 255);
+  --surface: oklch(0.19 0.022 265);
+  --muted: oklch(0.25 0.025 265);
+  --muted-foreground: oklch(0.7 0.02 260);
+  --primary: oklch(0.7 0.14 265);
+  --primary-foreground: oklch(0.17 0.02 265);
+  --primary-hover: oklch(0.76 0.13 265);
+  --primary-soft: oklch(0.26 0.04 265);
+  --secondary: oklch(0.27 0.03 265);
+  --secondary-foreground: oklch(0.92 0.01 255);
+  --accent: oklch(0.8 0.15 80);
+  --accent-foreground: oklch(0.22 0.04 60);
+  --accent-soft: oklch(0.3 0.05 80);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-soft: oklch(0.28 0.06 25);
+  --success: oklch(0.7 0.14 155);
+  --success-soft: oklch(0.27 0.05 155);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.6 0.14 265);
+  --elevation-card: 0 1px 2px oklch(0 0 0 / 0.3);
+  --elevation-lift: 0 16px 36px -16px oklch(0 0 0 / 0.5);
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-xs: var(--elevation-xs);
+  --shadow-card: var(--elevation-card);
+  --shadow-lift: var(--elevation-lift);
+  --shadow-pop: var(--elevation-pop);
+
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-float-slow: float-slow 10s ease-in-out infinite;
+  --animate-pulse-dot: pulse-dot 2.4s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Reduced motion: keep state changes, drop movement, loops and smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

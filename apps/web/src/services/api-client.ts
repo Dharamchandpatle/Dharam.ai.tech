@@ -1,0 +1,121 @@
+import type { ApiFailure, ApiSuccess, ErrorCode } from '@jobsetu/shared';
+
+/** Empty in development (Vite proxies `/api`), the API origin in production. */
+export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode | 'NETWORK_ERROR';
+  readonly requestId?: string;
+  readonly details?: ApiFailure['error']['details'];
+
+  constructor(status: number, code: ApiRequestError['code'], message: string, requestId?: string, details?: ApiFailure['error']['details']) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.details = details;
+  }
+
+  get isNotFound() {
+    return this.status === 404;
+  }
+}
+
+type QueryValue = string | number | boolean | string[] | number[] | null | undefined;
+
+export function toSearchParams(params: Record<string, QueryValue>): URLSearchParams {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    if (Array.isArray(value)) {
+      if (value.length) sp.set(key, value.join(','));
+    } else {
+      sp.set(key, String(value));
+    }
+  }
+  return sp;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  query?: Record<string, QueryValue>;
+  body?: unknown;
+  signal?: AbortSignal;
+  keepalive?: boolean;
+}
+
+// ---------- Silent session refresh ----------
+// Access tokens live 15 minutes. On a 401 we rotate the refresh cookie once (shared across
+// concurrent requests) and retry; if that fails, listeners (AuthProvider) clear the session.
+let refreshing: Promise<boolean> | null = null;
+const sessionExpiredListeners = new Set<() => void>();
+
+export function onSessionExpired(listener: () => void) {
+  sessionExpiredListeners.add(listener);
+  return () => void sessionExpiredListeners.delete(listener);
+}
+
+function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .then((ok) => {
+      if (!ok) sessionExpiredListeners.forEach((l) => l());
+      return ok;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/** Fetch wrapper that unwraps the standard `{ success, data, meta }` envelope or throws `ApiRequestError`. */
+export async function apiRequest<T, M = undefined>(
+  path: string,
+  options: RequestOptions = {},
+  retried = false,
+): Promise<{ data: T; meta?: M; requestId: string }> {
+  const { method = 'GET', query, body, signal, keepalive } = options;
+  const qs = query ? toSearchParams(query).toString() : '';
+  const url = `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      signal,
+      keepalive,
+      credentials: 'include',
+      headers: { Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiRequestError(0, 'NETWORK_ERROR', 'Unable to reach the server. Check your connection.');
+  }
+
+  // Auth endpoints report their own 401s (wrong password etc.); everything else may just need a refresh.
+  if (res.status === 401 && !retried && !path.startsWith('/api/v1/auth/')) {
+    if (await refreshSession()) return apiRequest<T, M>(path, options, true);
+  }
+
+  // 204 No Content is a success with no body (used by deletes). Without this branch the body parse fails and the
+  // client would report a successful delete as an error.
+  if (res.status === 204) return { data: undefined as T, requestId: res.headers.get('x-request-id') ?? '' };
+
+  const payload = (await res.json().catch(() => null)) as ApiSuccess<T, M> | ApiFailure | null;
+
+  if (!payload) {
+    throw new ApiRequestError(res.status, 'INTERNAL_ERROR', `Unexpected response (HTTP ${res.status})`);
+  }
+  if (!payload.success) {
+    throw new ApiRequestError(res.status, payload.error.code, payload.error.message, payload.requestId, payload.error.details);
+  }
+  return { data: payload.data, meta: payload.meta, requestId: payload.requestId };
+}
