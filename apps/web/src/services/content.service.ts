@@ -12,4 +12,7 @@ export const contentService = {
   async article(slug: string, signal?: AbortSignal) {
     return (await apiRequest<ArticleDetailDTO>(`/api/v1/articles/${encodeURIComponent(slug)}`, { signal })).data;
   },
+  async recordOpen(slug: string) {
+    await apiRequest<void>(`/api/v1/articles/${encodeURIComponent(slug)}/open`, { method: 'POST', keepalive: true });
+  },
 };

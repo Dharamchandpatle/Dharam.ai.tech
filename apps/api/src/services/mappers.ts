@@ -43,6 +43,7 @@ export function toCompanySummary(c: LeanCompany): CompanySummaryDTO {
 export function toCompany(c: LeanCompany, openJobs = 0): CompanyDTO {
   return {
     ...toCompanySummary(c),
+    isFeatured: Boolean(c.isFeatured),
     website: c.website ?? null,
     description: c.description ?? null,
     industry: c.industry ?? null,
@@ -50,6 +51,10 @@ export function toCompany(c: LeanCompany, openJobs = 0): CompanyDTO {
     headquarters: c.headquarters ?? null,
     foundedYear: c.foundedYear ?? null,
     openJobs,
+    careersUrl: c.careersUrl ?? null,
+    coverUrl: c.cover?.url ?? null,
+    officeLocations: c.officeLocations ?? [],
+    seo: c.seo ? { metaTitle: c.seo.metaTitle ?? null, metaDescription: c.seo.metaDescription ?? null } : null,
   };
 }
 
@@ -144,5 +149,7 @@ export function toJobDetail(j: PopulatedJob, companyOpenJobs: number): JobDetail
       : null,
     tags: j.tags ?? [],
     views: j.stats?.views ?? 0,
+    seo: j.seo ? { metaTitle: j.seo.metaTitle ?? null, metaDescription: j.seo.metaDescription ?? null, socialImage: j.seo.socialImage ?? null } : null,
+    officialSourceUrl: j.attribution?.sourceUrl ?? null,
   };
 }

@@ -1,5 +1,5 @@
 import { BookOpenIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { trackEvent } from '@/lib/analytics';
 import { DetailSkeleton } from '@/components/common/skeletons';
@@ -15,7 +15,10 @@ import { useSlugResolution } from '@/hooks/use-slug-resolution';
 import { articleJsonLd, breadcrumbJsonLd } from '@/lib/structured-data';
 import { useArticle, useArticles } from '@/hooks/use-content';
 import { ApiRequestError } from '@/services/api-client';
+import { contentService } from '@/services/content.service';
 import { paths, ROUTES } from '@/lib/routes';
+import { mediaUrl } from '@/lib/media';
+import { CmsLink, CmsRichText } from '@/components/common/cms-content';
 
 const PAGE_SIZE = 12;
 
@@ -76,21 +79,27 @@ export function ArticlePage() {
   const { slug = '' } = useParams();
   const article = useArticle(slug);
   const a = article.data;
-  useDocumentTitle(a?.title, a?.excerpt ?? undefined);
+  useDocumentTitle(a?.seo?.metaTitle || a?.title, a?.seo?.metaDescription || a?.excerpt || undefined);
   const origin = window.location.origin;
   const articleSlug = a?.slug ?? null;
+  const recorded = useRef<string | null>(null);
   useEffect(() => {
-    if (articleSlug) trackEvent('article_view', { article_slug: articleSlug });
+    if (articleSlug && recorded.current !== articleSlug) {
+      recorded.current = articleSlug;
+      trackEvent('article_view', { article_slug: articleSlug });
+      void contentService.recordOpen(articleSlug).catch(() => undefined);
+    }
   }, [articleSlug]);
   const preferred = a?.seo?.canonicalUrl ?? null;
+  const cover = a?.coverImageUrl ? mediaUrl(a.coverImageUrl) : null;
   useSeo({
     canonicalPath: a && !preferred ? paths.article(a.slug) : undefined,
     canonicalUrl: preferred ?? undefined,
     robots: a?.seo?.noindex ? 'noindex' : 'index',
-    title: a?.title,
-    description: a?.excerpt ?? undefined,
+    title: a?.seo?.metaTitle || a?.title,
+    description: a?.seo?.metaDescription || a?.excerpt || undefined,
     ogType: 'article',
-    ogImage: a?.coverImageUrl ?? null,
+    ogImage: a?.seo?.socialImage ? mediaUrl(a.seo.socialImage) : cover,
     jsonLd: a
       ? [
           articleJsonLd(a, `${origin}${paths.article(a.slug)}`),
@@ -128,12 +137,18 @@ export function ArticlePage() {
         breadcrumbs={[{ label: 'Articles', to: ROUTES.articles }, { label: a.title }]}
       />
       <PageContainer width="prose" className="space-y-8 py-10">
-        {/* Paragraphs are rendered as text. The API never returns HTML, and nothing here injects markup. */}
+        {cover && <img src={cover} alt={a.coverAlt ?? ''} className="w-full rounded-xl border border-border" decoding="async" />}
+        {a.authorName && <p className="text-sm text-muted-foreground">By {a.authorName}</p>}
         <article className="space-y-5 text-[16px] leading-relaxed text-foreground">
-          {a.paragraphs.map((p, i) => (
+          {a.markdown ? <CmsRichText source={a.markdown} /> : a.paragraphs.map((p, i) => (
             <p key={i}>{p}</p>
           ))}
         </article>
+        {a.officialSourceUrl && <CmsLink href={a.officialSourceUrl} className="text-sm font-semibold text-primary underline">View official source</CmsLink>}
+        {!!(a.relatedJobs?.length || a.relatedCompanies?.length) && <section className="space-y-2"><h2 className="font-semibold">Related jobs and companies</h2>
+          <ul className="space-y-2 text-sm">{a.relatedJobs?.map((job) => <li key={job.slug}><Link className="underline" to={`/jobs/${job.slug}`}>{job.title}</Link></li>)}
+            {a.relatedCompanies?.map((company) => <li key={company.slug}><Link className="underline" to={`/companies/${company.slug}`}>{company.name}</Link></li>)}</ul>
+        </section>}
         <ShareLinks url={`${origin}${paths.article(a.slug)}`} title={a.title} />
         <section aria-labelledby="related-heading" className="border-t border-border pt-8">
           <h2 id="related-heading" className="mb-3 text-lg font-semibold">

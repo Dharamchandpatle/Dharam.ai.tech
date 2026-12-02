@@ -1,4 +1,4 @@
-import { announcementCreateSchema, announcementListQuerySchema, notificationAnalyticsQuerySchema, pushSubscribeSchema, unsubscribeSchema, clickQuerySchema, messagingConsentSchema, notificationSettingsSchema, objectIdSchema } from '@jobsetu/shared';
+import { announcementCreateSchema, announcementListQuerySchema, notificationAnalyticsQuerySchema, paginationQuerySchema, pushSubscribeSchema, unsubscribeSchema, clickQuerySchema, messagingConsentSchema, notificationSettingsSchema, objectIdSchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env';
@@ -6,6 +6,7 @@ import { Announcement } from '../models';
 import { applyUnsubscribe, campaignService } from '../services/notifications/campaigns.service';
 import { recordClick } from '../services/notifications/delivery.service';
 import { notificationAnalytics } from '../services/notifications/analytics.service';
+import { newsletterService } from '../services/notifications/newsletter.service';
 import { pushService, settingsService } from '../services/notifications/settings.service';
 import { CATEGORY_LABEL } from '../services/notifications/labels';
 import { ApiError } from '../utils/api-error';
@@ -57,6 +58,16 @@ export const notificationController = {
 
   // ----- the person's own settings -----
 
+  async newsletterPreference(req: Request, res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    sendSuccess(res, await newsletterService.preference(userOf(req)));
+  },
+
+  async updateNewsletterPreference(req: Request, res: Response) {
+    const input = z.object({ subscribed: z.boolean() }).parse(req.body);
+    sendSuccess(res, await newsletterService.update(userOf(req), input.subscribed));
+  },
+
   async getSettings(req: Request, res: Response) {
     sendSuccess(res, await settingsService.get(userOf(req)));
   },
@@ -83,10 +94,18 @@ export const notificationController = {
 
   // ----- administration -----
 
+  async newsletterSubscribers(req: Request, res: Response) {
+    const { page, limit } = paginationQuerySchema.parse(req.query);
+    const result = await newsletterService.list(page, limit);
+    res.setHeader('Cache-Control', 'no-store');
+    sendPaginated(res, result.items, result.pagination);
+  },
+
   async listAnnouncements(req: Request, res: Response) {
     const q = announcementListQuerySchema.parse(req.query);
     const filter: Record<string, unknown> = {};
     if (q.status) filter.status = q.status;
+    if (q.category) filter.category = q.category;
     const [rows, total] = await Promise.all([
       Announcement.find(filter).sort({ createdAt: -1 }).skip(skipFor(q.page, q.limit)).limit(q.limit).lean(),
       Announcement.countDocuments(filter),
@@ -103,6 +122,12 @@ export const notificationController = {
   async cancelAnnouncement(req: Request, res: Response) {
     const { id } = idParams.parse(req.params);
     sendSuccess(res, await campaignService.cancel(id, staffOf(res)));
+  },
+
+  async scheduleAnnouncement(req: Request, res: Response) {
+    const { id } = idParams.parse(req.params);
+    const { scheduledAt } = z.object({ scheduledAt: z.string().datetime({ offset: true }).optional() }).parse(req.body ?? {});
+    sendSuccess(res, await campaignService.schedule(id, scheduledAt ? new Date(scheduledAt) : new Date(), staffOf(res)));
   },
 
   async analytics(req: Request, res: Response) {

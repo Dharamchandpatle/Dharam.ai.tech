@@ -1,4 +1,4 @@
-import type { JobListItemDTO, JobListQueryInput } from '@jobsetu/shared';
+import { HOME_SECTIONS, siteSectionsSchema, type JobListItemDTO, type JobListQueryInput } from '@jobsetu/shared';
 import { ArrowRightIcon, BriefcaseIcon, MapPinIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { EmptyState, ErrorState } from '@/components/common/states';
@@ -9,11 +9,13 @@ import { JobRow, JobRowSkeleton } from '@/components/jobs/job-row';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCategories, useCompanies, useJobs, useLocations } from '@/hooks/use-jobs';
+import { useSiteSettings } from '@/hooks/use-site-settings';
 import { formatCount } from '@/lib/format';
 import { iconFor } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
-const GRID = 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3';
+/* minmax(0, 1fr): a card wider than its column wraps its own text instead of widening the page. */
+const GRID = 'grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3';
 
 /** A grid of job cards with its own loading, error and empty states. */
 function JobGridSection({
@@ -225,11 +227,8 @@ function JobsByCity() {
 }
 
 function PopularCompanies() {
-  const { data, isPending, isError, error, refetch } = useCompanies({ limit: 24 });
-  const companies = (data?.items ?? [])
-    .filter((c) => c.openJobs > 0)
-    .sort((a, b) => b.openJobs - a.openJobs)
-    .slice(0, 8);
+  const { data, isPending, isError, error, refetch } = useCompanies({ limit: 8, hasOpenJobs: true, sort: 'featured' });
+  const companies = data?.items ?? [];
 
   if (!isPending && !isError && companies.length === 0) return null;
   return (
@@ -238,7 +237,7 @@ function PopularCompanies() {
         id="companies-heading"
         eyebrow="Popular companies"
         title="Employers hiring now"
-        description="Companies with the most open roles on JobSetu."
+        description="Featured employers and companies with open roles on JobSetu."
         action={{ label: 'All companies', to: '/companies' }}
       />
       {isError ? (
@@ -311,9 +310,11 @@ function EmployerBand() {
 
 /** Everything below the hero, in the order a candidate scans: fresh → featured → urgent → paying → where → who → drives. */
 export function DiscoverySections() {
+  const settings = useSiteSettings().data;
+  const sections = siteSectionsSchema.safeParse(settings?.['site.home_sections']).data ?? HOME_SECTIONS;
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-20 px-4 py-16 sm:px-6 sm:py-20">
-      <JobGridSection
+      {sections.includes('latest') && <JobGridSection
         id="latest-heading"
         eyebrow="Latest"
         title="Latest job openings"
@@ -321,9 +322,9 @@ export function DiscoverySections() {
         query={{ sort: 'recent' }}
         action={{ label: 'View all jobs', to: '/jobs' }}
         count={6}
-      />
+      />}
 
-      <JobGridSection
+      {sections.includes('featured') && <JobGridSection
         id="featured-heading"
         eyebrow="Featured"
         title="Featured opportunities"
@@ -332,18 +333,18 @@ export function DiscoverySections() {
         action={{ label: 'All featured', to: '/jobs?featured=true' }}
         count={3}
         hideWhenEmpty
-      />
+      />}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <JobListPanel
+      {(sections.includes('closing_soon') || sections.includes('most_viewed')) && <div className={sections.includes('closing_soon') && sections.includes('most_viewed') ? 'grid gap-6 lg:grid-cols-2' : 'grid'}>
+        {sections.includes('closing_soon') && <JobListPanel
           id="closing-heading"
           eyebrow="Closing soon"
           title="Apply before the deadline"
           description="Listings with the nearest last date to apply."
           query={{ sort: 'deadline' }}
           action={{ label: 'See all', to: '/jobs/closing-soon' }}
-        />
-        <JobListPanel
+        />}
+        {sections.includes('most_viewed') && <JobListPanel
           id="viewed-heading"
           eyebrow="Most viewed"
           title="What candidates are opening"
@@ -351,10 +352,10 @@ export function DiscoverySections() {
           query={{ sort: 'views' }}
           action={{ label: 'See all', to: '/jobs?sort=views' }}
           ranked
-        />
-      </div>
+        />}
+      </div>}
 
-      <JobGridSection
+      {sections.includes('highest_paying') && <JobGridSection
         id="paying-heading"
         eyebrow="Highest paying"
         title="Top salaries on the platform"
@@ -362,13 +363,13 @@ export function DiscoverySections() {
         query={{ sort: 'salary_desc' }}
         action={{ label: 'Highest salary', to: '/jobs/highest-paying' }}
         count={3}
-      />
+      />}
 
-      <TrendingCategories />
-      <JobsByCity />
-      <PopularCompanies />
+      {sections.includes('categories') && <TrendingCategories />}
+      {sections.includes('cities') && <JobsByCity />}
+      {sections.includes('companies') && <PopularCompanies />}
 
-      <JobGridSection
+      {sections.includes('hiring_drives') && <JobGridSection
         id="drives-heading"
         eyebrow="Recently added"
         title="Hiring drives and walk-ins"
@@ -377,9 +378,9 @@ export function DiscoverySections() {
         action={{ label: 'All drives', to: '/hiring-updates' }}
         count={3}
         hideWhenEmpty
-      />
+      />}
 
-      <EmployerBand />
+      {sections.includes('employer') && <EmployerBand />}
     </div>
   );
 }

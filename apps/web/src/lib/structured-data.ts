@@ -1,4 +1,5 @@
 import { BRAND, type CompanyDetailDTO, type JobDetailDTO } from '@jobsetu/shared';
+import { mediaUrl } from './media';
 
 /** Schema.org employment types for each JobSetu job type. Apprenticeships have no exact match, so they are "OTHER". */
 const EMPLOYMENT_TYPE: Record<JobDetailDTO['jobType'], string> = {
@@ -44,7 +45,7 @@ export function jobPostingJsonLd(job: JobDetailDTO, url: string): Record<string,
       '@type': 'Organization',
       name: job.company.name,
       ...(job.company.website ? { sameAs: job.company.website } : {}),
-      ...(job.company.logoUrl ? { logo: job.company.logoUrl } : {}),
+      ...(job.company.logoUrl ? { logo: mediaUrl(job.company.logoUrl) } : {}),
     },
     ...(job.locations.length
       ? {
@@ -69,7 +70,7 @@ export function organizationJsonLd(company: CompanyDetailDTO, url: string): Reco
     '@type': 'Organization',
     name: company.name,
     url,
-    ...(company.logoUrl ? { logo: company.logoUrl } : {}),
+    ...(company.logoUrl ? { logo: mediaUrl(company.logoUrl) } : {}),
     ...(company.description ? { description: company.description } : {}),
     ...(company.headquarters ? { address: { '@type': 'PostalAddress', addressLocality: company.headquarters, addressCountry: 'IN' } } : {}),
     ...(company.foundedYear ? { foundingDate: String(company.foundedYear) } : {}),
@@ -95,7 +96,7 @@ export function articleJsonLd(article: { title: string; excerpt: string | null; 
     '@type': 'Article',
     headline: article.title,
     ...(article.excerpt ? { description: article.excerpt } : {}),
-    ...(article.coverImageUrl ? { image: [article.coverImageUrl] } : {}),
+    ...(article.coverImageUrl ? { image: [mediaUrl(article.coverImageUrl)] } : {}),
     datePublished: article.publishedAt,
     mainEntityOfPage: url,
     publisher: { '@type': 'Organization', name: BRAND.name },

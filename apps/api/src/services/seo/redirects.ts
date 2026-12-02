@@ -1,5 +1,7 @@
-import type { SlugRedirectType } from '@jobsetu/shared';
+import type { SeoRedirectCreate, SlugRedirectType } from '@jobsetu/shared';
 import { Article, Company, Job, SlugRedirect } from '../../models';
+import { ApiError } from '../../utils/api-error';
+import { buildPagination, skipFor } from '../../utils/pagination';
 
 export type SlugResolution =
   | { status: 'ok' }
@@ -8,6 +10,10 @@ export type SlugResolution =
   | { status: 'not_found' };
 
 const PATH: Record<SlugRedirectType, string> = { job: '/jobs', company: '/companies', article: '/articles' };
+const RESERVED_JOB_SLUGS = new Set(['freshers', 'internships', 'experienced', 'remote', 'government', 'latest', 'closing-soon', 'highest-paying']);
+export function assertJobSlugAvailable(slug: string) {
+  if (RESERVED_JOB_SLUGS.has(slug)) throw ApiError.conflict('This slug is reserved for a JobSetu landing page.');
+}
 
 /** Keeps a link from an old slug working. Called whenever an entity's slug changes. */
 export async function recordSlugChange(type: SlugRedirectType, fromSlug: string, toSlug: string): Promise<void> {
@@ -53,9 +59,42 @@ export async function resolveSlug(type: SlugRedirectType, slug: string): Promise
     if (current.deleted) return { status: 'gone' };
     return current.visible ? { status: 'ok' } : { status: 'not_found' };
   }
-  const moved = await SlugRedirect.findOne({ entityType: type, fromSlug: slug }).lean<{ toSlug: string } | null>();
-  if (!moved) return { status: 'not_found' };
-  const target = await lookup(type, moved.toSlug);
-  if (!target.visible) return { status: 'gone' };
-  return { status: 'redirect', path: `${PATH[type]}/${moved.toSlug}` };
+  const visited = new Set([slug]);
+  let fromSlug = slug;
+  for (let hop = 0; hop < 10; hop++) {
+    const moved = await SlugRedirect.findOne({ entityType: type, fromSlug }).select('toSlug').lean();
+    if (!moved) return { status: hop === 0 ? 'not_found' : 'gone' };
+    if (visited.has(moved.toSlug)) return { status: 'gone' };
+    const target = await lookup(type, moved.toSlug);
+    if (target.visible) return { status: 'redirect', path: `${PATH[type]}/${moved.toSlug}` };
+    if (target.exists) return { status: 'gone' };
+    visited.add(moved.toSlug);
+    fromSlug = moved.toSlug;
+  }
+  return { status: 'gone' };
 }
+
+export const redirectManagement = {
+  async list(page: number, limit: number, entityType?: SlugRedirectType) {
+    const filter = entityType ? { entityType } : {};
+    const [rows, total] = await Promise.all([
+      SlugRedirect.find(filter).sort({ updatedAt: -1, _id: -1 }).skip(skipFor(page, limit)).limit(limit).lean(),
+      SlugRedirect.countDocuments(filter),
+    ]);
+    return { items: rows.map((row) => ({ id: String(row._id), entityType: row.entityType, fromSlug: row.fromSlug, toSlug: row.toSlug, updatedAt: row.updatedAt })), pagination: buildPagination(page, limit, total) };
+  },
+  async create(input: SeoRedirectCreate) {
+    if (input.entityType === 'job' && (RESERVED_JOB_SLUGS.has(input.fromSlug) || RESERVED_JOB_SLUGS.has(input.toSlug))) {
+      throw ApiError.badRequest('That slug is reserved for a job collection.');
+    }
+    const [source, destination] = await Promise.all([lookup(input.entityType, input.fromSlug), lookup(input.entityType, input.toSlug)]);
+    if (source.exists) throw ApiError.conflict('The old slug already belongs to a record.');
+    if (!destination.visible) throw ApiError.badRequest('The destination must be a visible public page.');
+    return SlugRedirect.create(input);
+  },
+  async remove(id: string) {
+    const row = await SlugRedirect.findByIdAndDelete(id).lean();
+    if (!row) throw ApiError.notFound('Redirect');
+    return row;
+  },
+};

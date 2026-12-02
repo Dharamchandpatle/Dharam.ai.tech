@@ -661,7 +661,7 @@ function ProfileForm({ companyId, company, canEdit }: { companyId: string; compa
         <Field label="Website" htmlFor="cp-web"><Input id="cp-web" type="url" placeholder="https://" value={v.website} onChange={(e) => setV({ ...v, website: e.target.value })} /></Field>
         <Field label="Headquarters" htmlFor="cp-hq"><Input id="cp-hq" value={v.headquarters} onChange={(e) => setV({ ...v, headquarters: e.target.value })} /></Field>
         <Field label="Logo link (https)" htmlFor="cp-logo" hint="Paste a link to your logo image. Uploads arrive with the media service.">
-          <Input id="cp-logo" type="url" placeholder="https://" value={v.logoUrl} onChange={(e) => setV({ ...v, logoUrl: e.target.value })} />
+          <Input id="cp-logo" placeholder="https://" value={v.logoUrl} onChange={(e) => setV({ ...v, logoUrl: e.target.value })} />
         </Field>
         <div className="sm:col-span-2">
           <Field label="Description" htmlFor="cp-desc"><Textarea id="cp-desc" rows={5} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>

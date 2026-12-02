@@ -16,6 +16,8 @@ const adminSchema = new Schema(
     role: { type: Schema.Types.ObjectId, ref: 'Role', required: true },
     status: { type: String, enum: ACCOUNT_STATUSES, default: 'active' },
     ...accountFields,
+    /** Incremented when operator recovery changes credentials so previously issued staff tokens are rejected. */
+    credentialVersion: { type: Number, default: 0 },
   },
   baseSchemaOptions,
 );

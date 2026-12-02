@@ -13,7 +13,7 @@ npm run dev
 ```
 
 - Web: http://localhost:5173. API: http://localhost:4000. Status page: http://localhost:5173/status
-- In-memory mode reseeds on every API restart. For persistent data, put an Atlas URI in `MONGODB_URI`, set `MONGODB_IN_MEMORY=false`, then run `npm run db:seed`.
+- In-memory mode reseeds on every API restart. For persistent data, put a development database URI in `MONGODB_URI` and set `MONGODB_IN_MEMORY=false`. Use `npm run db:seed -- --demo` if you want fictional listings in that development database.
 - To create a super admin, set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (12+ characters) and run `npm run db:seed`.
 
 ## Auth in development

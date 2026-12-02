@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { COMPANY_SIZES, COMPANY_TYPES, JOB_TYPES } from '../constants/enums';
 import { booleanQuery, csvList, paginationQuerySchema, slugSchema } from './common';
+import { mediaLinkSchema } from './platform-operations';
 
 const httpUrl = z
   .string()
@@ -29,7 +30,7 @@ export const companyDirectoryQuerySchema = paginationQuerySchema
     salaryMax: rupees.optional(),
     hasOpenJobs: booleanQuery,
     verified: booleanQuery,
-    sort: z.enum(['openJobs', 'name']).optional(),
+    sort: z.enum(['openJobs', 'name', 'featured']).optional(),
   })
   .superRefine((q, ctx) => {
     if (q.salaryMin !== undefined && q.salaryMax !== undefined && q.salaryMin > q.salaryMax) {
@@ -43,6 +44,7 @@ const socialLinks = z
   .object({
     linkedin: httpUrl.nullable().optional(),
     twitter: httpUrl.nullable().optional(),
+    officialProfile: httpUrl.nullable().optional(),
   })
   .partial();
 
@@ -53,13 +55,18 @@ export const companyCreateSchema = z.object({
   type: z.enum(COMPANY_TYPES).default('private'),
   industry: z.string().trim().max(80).nullable().optional(),
   website: httpUrl.nullable().optional(),
+  careersUrl: httpUrl.nullable().optional(),
   description: z.string().trim().max(5000).nullable().optional(),
   size: z.enum(COMPANY_SIZES).nullable().optional(),
   headquarters: z.string().trim().max(120).nullable().optional(),
   foundedYear: z.coerce.number().int().min(1800).max(2100).nullable().optional(),
-  logoUrl: httpUrl.nullable().optional(),
+  logoUrl: mediaLinkSchema.nullable().optional(),
+  coverUrl: mediaLinkSchema.nullable().optional(),
+  officeLocations: z.array(z.string().trim().min(2).max(120)).max(30).optional(),
+  seo: z.object({ metaTitle: z.string().trim().max(70).nullable(), metaDescription: z.string().trim().max(170).nullable() }).optional(),
   socialLinks: socialLinks.optional(),
   isVerified: z.boolean().optional(),
+  isFeatured: z.boolean().optional(),
   /** Set when a person has confirmed this is a different company from a near-duplicate. */
   confirmNotDuplicate: z.boolean().optional(),
 });

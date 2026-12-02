@@ -10,7 +10,7 @@ import type {
 } from '@jobsetu/shared';
 import { jobListQuerySchema } from '@jobsetu/shared';
 import type { FilterQuery, Types } from 'mongoose';
-import { type ICompany } from '../models';
+import { Company, Job, type ICompany } from '../models';
 import { companyRepository } from '../repositories/company.repository';
 import { jobRepository, publicJobFilter, startOfTodayIST } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
@@ -83,8 +83,10 @@ export const companyService = {
       .filter((r) => !query.hasOpenJobs || r.openJobs > 0);
 
     // Name order by default when no job filter is set, so the list is stable; open-job order otherwise.
-    const byName = query.sort === 'name' || (query.sort !== 'openJobs' && !jobFiltersApplied(query) && !query.hasOpenJobs);
-    rows.sort((a, b) => (byName ? a.company.name.localeCompare(b.company.name) : b.openJobs - a.openJobs || a.company.name.localeCompare(b.company.name)));
+    const byName = query.sort === 'name' || (!query.sort && !jobFiltersApplied(query) && !query.hasOpenJobs);
+    const featured = query.sort === 'featured';
+    rows.sort((a, b) => (featured ? Number(Boolean(b.company.isFeatured)) - Number(Boolean(a.company.isFeatured)) : 0) ||
+      (byName ? 0 : b.openJobs - a.openJobs) || a.company.name.localeCompare(b.company.name));
 
     const offset = skipFor(query.page, query.limit);
     const page = rows.slice(offset, offset + query.limit);
@@ -127,10 +129,11 @@ export const companyService = {
       jobRepository.salaryRange(filter),
       computeFacets(built),
     ]);
-    const social = (company.socialLinks ?? {}) as { linkedin?: string | null; twitter?: string | null };
+    const social = company.socialLinks ?? {};
     return {
       ...toCompany(company as never, openJobs),
-      socialLinks: { linkedin: social.linkedin ?? null, twitter: social.twitter ?? null },
+      socialLinks: { linkedin: social.linkedin ?? null, twitter: social.twitter ?? null,
+        ...(social.officialProfile && { officialProfile: social.officialProfile }) },
       stats: {
         openJobs,
         newThisWeek,
@@ -165,14 +168,24 @@ export const companyService = {
   },
 
   /** Admin: active companies with their open-listing counts, filtered by name. */
-  async adminList(q: string | undefined, page: number, limit: number) {
+  async adminList(q: string | undefined, page: number, limit: number, verified?: boolean, featured?: boolean, archived = false) {
     const filter: FilterQuery<ICompany> = q ? { name: { $regex: escapeRegex(q), $options: 'i' } } : {};
-    const rows = (await companyRepository.findAllMatching(filter)).sort((a, b) => a.name.localeCompare(b.name));
-    const counts = await jobRepository.countOpenBy('company');
-    const offset = skipFor(page, limit);
+    filter.isDeleted = archived;
+    if (verified !== undefined) filter.isVerified = verified;
+    if (featured !== undefined) filter.isFeatured = featured ? true : { $ne: true };
+    const { rows, total } = await companyRepository.findAdminPage(filter, skipFor(page, limit), limit);
+    const ids = rows.map((row) => row._id);
+    const [counts, history] = rows.length ? await Promise.all([
+      jobRepository.countOpenBy('company', undefined, { company: { $in: ids } }),
+      Job.aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $match: { company: { $in: ids }, postedAt: { $type: 'date' } } },
+        { $group: { _id: '$company', count: { $sum: 1 } } },
+      ]),
+    ]) : [new Map<string, number>(), []];
+    const publishedCounts = new Map(history.map((row) => [String(row._id), row.count]));
     return {
-      items: rows.slice(offset, offset + limit).map((c) => toCompany(c as never, counts.get(String(c._id)) ?? 0)),
-      pagination: buildPagination(page, limit, rows.length),
+      items: rows.map((c) => ({ ...toCompany(c as never, counts.get(String(c._id)) ?? 0), archived: c.isDeleted, historicalJobs: publishedCounts.get(String(c._id)) ?? 0 })),
+      pagination: buildPagination(page, limit, total),
     };
   },
 
@@ -180,7 +193,7 @@ export const companyService = {
     const c = await companyRepository.findById(id);
     if (!c) throw ApiError.notFound('Company');
     const openJobs = await jobRepository.count({ ...publicJobFilter(), company: c._id });
-    return toCompany(c.toObject() as never, openJobs);
+    return { ...toCompany(c.toObject() as never, openJobs), socialLinks: c.socialLinks ?? {} };
   },
 
   /** Admin: create. Stops on possible duplicates unless the caller confirms they are different companies. */
@@ -196,13 +209,14 @@ export const companyService = {
     }
     const slug = input.slug ?? slugify(input.name);
     if (await companyRepository.findBySlug(slug)) throw ApiError.conflict('A company with this URL slug already exists.');
-    const { confirmNotDuplicate: _confirmed, logoUrl, ...rest } = input;
+    const { confirmNotDuplicate: _confirmed, logoUrl, coverUrl, ...rest } = input;
     const doc = await companyRepository.create({
       ...rest,
       slug,
       logo: logoUrl ? { url: logoUrl, publicId: `external:${slug}` } : null,
+      cover: coverUrl ? { url: coverUrl, publicId: `cover:${slug}` } : null,
     } as Partial<ICompany>);
-    await recordAudit({ actor, action: 'company.create', resource: { type: 'Company', id: doc._id }, changes: { after: rest }, context });
+    await recordAudit({ actor, action: 'company.create', resource: { type: 'Company', id: doc._id }, changes: { after: { ...rest, slug, logoUrl, coverUrl } }, context });
     return toCompany(doc.toObject() as never, 0);
   },
 
@@ -217,16 +231,19 @@ export const companyService = {
         throw new ApiError(409, 'CONFLICT', 'Another company has this name or website.', dup.map((d) => ({ path: 'name', message: `Possible duplicate: ${d.name}` })));
       }
     }
-    const { confirmNotDuplicate: _confirmed, logoUrl, ...rest } = input;
+    const { confirmNotDuplicate: _confirmed, logoUrl, coverUrl, socialLinks, ...rest } = input;
     Object.assign(doc, rest);
+    if (socialLinks !== undefined) doc.set('socialLinks', { ...(doc.toObject().socialLinks ?? {}), ...socialLinks });
     if (logoUrl !== undefined) doc.logo = logoUrl ? { url: logoUrl, publicId: `external:${doc.slug}` } : null;
+    if (coverUrl !== undefined) doc.cover = coverUrl ? { url: coverUrl, publicId: `cover:${doc.slug}` } : null;
     await doc.save();
     // A changed slug keeps the old address working through a permanent redirect.
     const previousSlug = String(before.slug ?? '');
     if (previousSlug && previousSlug !== doc.slug) await recordSlugChange('company', previousSlug, doc.slug);
 
     const after = doc.toObject() as unknown as Record<string, unknown>;
-    const changed = Object.keys(rest).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+    const changed = [...Object.keys(rest), ...(logoUrl !== undefined ? ['logo'] : []), ...(coverUrl !== undefined ? ['cover'] : []),
+      ...(socialLinks !== undefined ? ['socialLinks'] : [])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     await recordAudit({
       actor,
       action: 'company.update',
@@ -245,9 +262,18 @@ export const companyService = {
   async remove(id: string, actor: Actor, context: Context) {
     const doc = await companyRepository.findById(id);
     if (!doc) throw ApiError.notFound('Company');
-    const open = await jobRepository.count({ ...publicJobFilter(), company: doc._id });
-    if (open > 0) throw ApiError.conflict(`This company has ${open} open job${open === 1 ? '' : 's'}. Close or move them before deleting.`);
+    const open = await jobRepository.count({ company: doc._id, $or: [publicJobFilter(), { publishAt: { $type: 'date' } }] });
+    if (open > 0) throw ApiError.conflict(`This company has ${open} open or scheduled job${open === 1 ? '' : 's'}. Close, unschedule or move them before archiving.`);
     await doc.softDelete(actor.id ?? null);
     await recordAudit({ actor, action: 'company.delete', resource: { type: 'Company', id: doc._id }, context });
+  },
+
+  async restore(id: string, actor: Actor, context: Context) {
+    const doc = await Company.findOne({ _id: id, isDeleted: true });
+    if (!doc) throw ApiError.notFound('Archived company');
+    if (await Company.exists({ slug: doc.slug })) throw ApiError.conflict('An active company already uses this profile URL.');
+    await doc.restore();
+    await recordAudit({ actor, action: 'company.restore', resource: { type: 'Company', id: doc._id }, context });
+    return this.adminGet(id);
   },
 };

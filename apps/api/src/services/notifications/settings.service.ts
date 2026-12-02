@@ -17,7 +17,7 @@ export const settingsService = {
     return {
       quietHours: { enabled: Boolean(s.quietHours?.enabled), startHour: (s.quietHours?.startHour as number) ?? 22, endHour: (s.quietHours?.endHour as number) ?? 7 },
       dailyEmailCap: s.dailyEmailCap ?? 3,
-      categories: Object.fromEntries(OPTIONAL_CATEGORIES.map((c) => [c, c === 'marketing' ? Boolean(u.consent?.marketingEmails) && (s.categories?.marketing ?? false) : s.categories?.[c] ?? true])),
+      categories: Object.fromEntries(OPTIONAL_CATEGORIES.map((c) => [c, c === 'marketing' ? Boolean(u.consent?.marketingEmails) && (s.categories?.marketing ?? false) : s.categories?.[c] ?? (c !== 'newsletter')])),
       messaging: {
         whatsapp: { optIn: Boolean(s.messaging?.whatsapp?.optIn), at: s.messaging?.whatsapp?.at ?? null },
         telegram: { optIn: Boolean(s.messaging?.telegram?.optIn), at: s.messaging?.telegram?.at ?? null },

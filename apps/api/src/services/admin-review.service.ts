@@ -78,7 +78,7 @@ interface SubmissionLean {
 
 const toSubmission = (s: SubmissionLean) => ({
   id: String(s._id),
-  status: s.status,
+  status: s.status === 'pending' ? 'submitted' : s.status,
   submittedAt: new Date(s.createdAt).toISOString(),
   companyId: s.company ? String(s.company) : null,
   contact: { name: s.contact.name, email: s.contact.email, phone: s.contact.phone ?? null },
@@ -102,7 +102,7 @@ const toSubmission = (s: SubmissionLean) => ({
 });
 
 /** Submissions a reviewer can decide. Drafts and changes-requested items are with the employer, not the review queue. */
-const OPEN_STATUSES = ['submitted', 'under_review'];
+const OPEN_STATUSES = ['submitted', 'under_review', 'pending'];
 
 const SUBMISSION_DECIDED_MESSAGE = 'This submission has already been decided. Refresh the queue to see its current state.';
 
@@ -110,7 +110,8 @@ export const adminReviewService = {
   // ---------- approval queue ----------
 
   async listSubmissions(query: AdminSubmissionListQuery) {
-    const filter: Record<string, unknown> = { status: query.status };
+    const filter: Record<string, unknown> = { status: query.status === 'submitted' ? { $in: ['submitted', 'pending'] } : query.status };
+    if (query.source) filter['submittedBy.kind'] = query.source;
     if (query.q) {
       const re = new RegExp(escapeRegex(query.q), 'i');
       filter.$or = [{ 'payload.title': re }, { 'payload.companyName': re }, { 'contact.email': re }];
@@ -315,7 +316,7 @@ export const adminReviewService = {
         .sort({ createdAt: -1, _id: -1 })
         .skip(skipFor(query.page, query.limit))
         .limit(query.limit)
-        .populate({ path: 'target', select: 'title slug status' })
+        .populate({ path: 'target', select: 'title name slug status' })
         .lean<ReportLean[]>(),
       Report.countDocuments(filter),
     ]);
@@ -331,7 +332,7 @@ export const adminReviewService = {
     if (!report) throw ApiError.notFound('Report');
     if (input.closeListing) {
       if (report.targetType !== 'Job') throw ApiError.badRequest('Only job reports can close a listing.');
-      await adminJobsService.applyAction(String(report.target), 'close', actor, context);
+      await adminJobsService.applyAction(String(report.target), { action: 'close' }, actor, context);
     }
     const terminal = input.status === 'resolved' || input.status === 'dismissed';
     const updated = await Report.findByIdAndUpdate(
@@ -345,7 +346,7 @@ export const adminReviewService = {
         },
       },
       { new: true },
-    ).populate({ path: 'target', select: 'title slug status' }).lean<ReportLean>();
+    ).populate({ path: 'target', select: 'title name slug status' }).lean<ReportLean>();
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
       action: 'report.update',
@@ -363,7 +364,7 @@ export const adminReviewService = {
 interface ReportLean {
   _id: Types.ObjectId;
   targetType: string;
-  target: { _id: Types.ObjectId; title?: string; slug?: string; status?: string } | null;
+  target: { _id: Types.ObjectId; title?: string; name?: string; slug?: string; status?: string } | null;
   reason: string;
   details?: string | null;
   status: string;
@@ -378,7 +379,7 @@ function toReport(r: ReportLean) {
     id: String(r._id),
     targetType: r.targetType,
     target: r.target
-      ? { id: String(r.target._id), title: r.target.title ?? null, slug: r.target.slug ?? null, status: r.target.status ?? null }
+      ? { id: String(r.target._id), title: r.target.title ?? r.target.name ?? null, slug: r.target.slug ?? null, status: r.target.status ?? null }
       : null,
     reason: r.reason,
     details: r.details ?? null,

@@ -34,6 +34,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Drop every cached private query on sign-out / account switch.
       if (!account || account.id !== queryClient.getQueryData<AuthAccountDTO | null>(SESSION_KEY)?.id) {
         queryClient.removeQueries({ queryKey: ['me'] });
+        queryClient.removeQueries({ queryKey: ['admin'] });
+        queryClient.removeQueries({ queryKey: ['auth', 'sessions'] });
       }
       queryClient.setQueryData(SESSION_KEY, account);
     },

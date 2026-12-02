@@ -1,6 +1,8 @@
+import { emailSchema } from '@jobsetu/shared';
 import { z } from 'zod';
 import { logger } from '../config/logger';
-import { Admin, Category, Location, Role, Skill, SystemSetting } from '../models';
+import { Admin, Category, Location, Role, Session, Skill, SystemSetting } from '../models';
+import { recordAudit } from '../services/audit.service';
 import { hashPassword, PASSWORD_POLICY } from '../utils/password';
 import { slugify } from '../utils/strings';
 import { syncRbac } from './rbac';
@@ -17,54 +19,141 @@ import { DEFAULT_SETTINGS } from './seed';
  * It never creates companies, jobs or articles. Demo content lives only in `seed.ts`, which refuses to run in production.
  */
 
-const superAdminEnv = z.object({
-  SEED_ADMIN_EMAIL: z.string().email(),
-  SEED_ADMIN_PASSWORD: z.string().min(12).max(PASSWORD_POLICY.maxLength),
-  SEED_ADMIN_NAME: z.string().min(2).default('Platform Admin'),
-});
+/**
+ * Environment names for the initial super admin. `ADMIN_*` is the primary set; `SEED_ADMIN_*` is accepted as an alias so
+ * existing deployments keep working. Passwords are read here and never logged or returned.
+ */
+export function readSuperAdminEnv(env: NodeJS.ProcessEnv) {
+  return {
+    email: env.ADMIN_EMAIL || env.SEED_ADMIN_EMAIL,
+    password: env.ADMIN_PASSWORD || env.SEED_ADMIN_PASSWORD,
+    name: env.ADMIN_NAME || env.SEED_ADMIN_NAME || 'Platform Admin',
+  };
+}
+
+const seedPassword = z.string().min(12).refine((value) => Buffer.byteLength(value, 'utf8') <= PASSWORD_POLICY.maxLength);
+const seedName = z.string().trim().min(2).max(80);
+
+export interface SuperAdminOptions {
+  rotatePassword?: boolean;
+  promoteExisting?: boolean;
+}
 
 export interface SuperAdminResult {
-  action: 'created' | 'password_rotated' | 'unchanged' | 'skipped' | 'conflict';
+  action: 'created' | 'password_rotated' | 'promoted' | 'repaired' | 'unchanged' | 'skipped' | 'conflict';
   email?: string;
   message: string;
 }
 
 /**
  * Creates the first super admin. Rules:
- * - No super admin yet: create the account from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD.
- * - Same email already a super admin: leave it alone unless `rotatePassword` is set.
+ * - No super admin yet: create the account from ADMIN_EMAIL / ADMIN_PASSWORD (or the SEED_ADMIN_* aliases).
+ * - Same email already a super admin: the password is kept on every run. It changes only with `rotatePassword`
+ *   (`--rotate-password`). Active status and email verification are repaired if missing.
  * - A different super admin already exists: refuse. A second super admin must be created through the admin console.
  */
-export async function ensureSuperAdmin(opts: { rotatePassword?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<SuperAdminResult> {
-  const parsed = superAdminEnv.safeParse(env);
-  const role = await Role.findOne({ slug: 'super_admin' }).select('_id').lean<{ _id: unknown } | null>();
+export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS.ProcessEnv = process.env): Promise<SuperAdminResult> {
+  const configured = readSuperAdminEnv(env);
+  const role = await Role.findOne({ slug: 'super_admin' }).select('_id').lean();
   if (!role) throw new Error('super_admin role is missing. Run syncRbac first.');
 
-  const existing = await Admin.find({ role: role._id }).select('email status').lean<{ email: string; status: string }[]>();
-  if (!parsed.success) {
-    if (existing.length) return { action: 'skipped', message: 'A super admin already exists; SEED_ADMIN_* not needed.' };
-    return { action: 'skipped', message: 'No super admin exists and SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (12+ characters) are not set.' };
+  if (opts.promoteExisting && !opts.rotatePassword) {
+    return { action: 'conflict', message: 'Promotion requires --promote-existing and --rotate-password together.' };
   }
-
-  const { SEED_ADMIN_EMAIL: rawEmail, SEED_ADMIN_PASSWORD: password, SEED_ADMIN_NAME: name } = parsed.data;
-  const email = rawEmail.toLowerCase();
-  const sameEmail = existing.find((a) => a.email === email);
-
-  if (sameEmail) {
-    if (!opts.rotatePassword) return { action: 'unchanged', email, message: 'Super admin already exists. Use --rotate-password to set a new password.' };
-    await Admin.updateOne({ email }, { $set: { passwordHash: await hashPassword(password), status: 'active' } });
-    return { action: 'password_rotated', email, message: 'Super admin password rotated.' };
-  }
-
-  if (existing.length) {
+  if (!configured.email && !opts.rotatePassword) {
+    const existing = await Admin.exists({ role: role._id });
     return {
-      action: 'conflict',
-      message: `Refusing to create a second super admin from the environment (${existing.length} already exist). Create it in the admin console instead.`,
+      action: 'skipped',
+      message: existing ? 'A Super Admin already exists. Set SEED_ADMIN_EMAIL to check that account.' : 'No Super Admin exists. Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD.',
     };
   }
 
-  await Admin.create({ name, email, role: role._id, status: 'active', passwordHash: await hashPassword(password) });
-  return { action: 'created', email, message: 'Super admin created. Remove SEED_ADMIN_PASSWORD from the environment now.' };
+  const parsedEmail = emailSchema.safeParse(configured.email);
+  if (!parsedEmail.success) return { action: 'conflict', message: 'Set a valid SEED_ADMIN_EMAIL or ADMIN_EMAIL.' };
+  const email = parsedEmail.data;
+  const account = await Admin.findOne({ email }).select('role status emailVerifiedAt credentialVersion').lean();
+  const isSuperAdmin = account?.role?.equals(role._id) ?? false;
+
+  if (!isSuperAdmin && await Admin.exists({ role: role._id })) {
+    return { action: 'conflict', message: 'A Super Admin already exists under another email. Use that account or manage staff in the admin console.' };
+  }
+  if (account && !isSuperAdmin && !opts.promoteExisting) {
+    return { action: 'conflict', message: 'That email belongs to an existing staff account. To promote it, use --promote-existing --rotate-password.' };
+  }
+  if (!account && opts.rotatePassword) {
+    return { action: 'conflict', message: 'No staff account matches that email. Run the seed without recovery flags to create the first Super Admin.' };
+  }
+
+  const password = seedPassword.safeParse(configured.password);
+  if ((!account || opts.rotatePassword) && !password.success) {
+    return { action: 'conflict', message: 'Set SEED_ADMIN_PASSWORD or ADMIN_PASSWORD to at least 12 characters and at most 72 UTF-8 bytes.' };
+  }
+
+  if (account) {
+    const id = account._id;
+    const repairs: { status?: 'active'; emailVerifiedAt?: Date } = {};
+    if (account.status !== 'active') repairs.status = 'active';
+    if (!account.emailVerifiedAt) repairs.emailVerifiedAt = new Date();
+
+    if (opts.rotatePassword && password.success) {
+      const update = await Admin.updateOne(
+        { _id: id, role: account.role ?? null, credentialVersion: account.credentialVersion ?? { $exists: false } },
+        {
+          $set: { ...repairs, role: role._id, passwordHash: await hashPassword(password.data), failedLoginAttempts: 0, lockedUntil: null, passwordReset: null, emailVerification: null },
+          $inc: { credentialVersion: 1 },
+        },
+      );
+      if (!update.matchedCount) return { action: 'conflict', message: 'The staff account changed during recovery. Run the command again.' };
+      await Session.updateMany(
+        { account: id, accountModel: 'Admin', revokedAt: null },
+        { $set: { revokedAt: new Date(), revokedReason: 'password_changed' } },
+      );
+      await recordAudit({
+        actor: { kind: 'System' },
+        action: isSuperAdmin ? 'admin.super_admin_password_rotated' : 'admin.super_admin_promoted',
+        resource: { type: 'Admin', id },
+        metadata: { email },
+      });
+      return isSuperAdmin
+        ? { action: 'password_rotated', email, message: 'Super Admin password rotated. Previous sessions are invalid.' }
+        : { action: 'promoted', email, message: 'Staff account promoted to Super Admin with a new password. Previous sessions are invalid.' };
+    }
+
+    if (Object.keys(repairs).length) {
+      const update = await Admin.updateOne({ _id: id, role: role._id }, { $set: repairs });
+      if (!update.matchedCount) return { action: 'conflict', message: 'The staff account changed during setup. Run the command again.' };
+      await recordAudit({
+        actor: { kind: 'System' },
+        action: 'admin.super_admin_repaired',
+        resource: { type: 'Admin', id },
+        metadata: { email, fields: Object.keys(repairs) },
+      });
+      return { action: 'repaired', email, message: 'Super Admin status or email verification repaired. The password was kept.' };
+    }
+    return { action: 'unchanged', email, message: 'Super admin already exists. Use --rotate-password to set a new password.' };
+  }
+
+  const name = seedName.safeParse(configured.name);
+  if (!name.success) return { action: 'conflict', message: 'Set SEED_ADMIN_NAME or ADMIN_NAME to a display name of 2–80 characters.' };
+  if (!password.success) return { action: 'conflict', message: 'A valid Super Admin seed password is required.' };
+  // Enforce the staff-email index even when automatic index creation is disabled in production.
+  await Admin.createIndexes();
+  const now = new Date();
+  const created = await Admin.updateOne(
+    { email },
+    { $setOnInsert: { name: name.data, email, role: role._id, status: 'active', emailVerifiedAt: now, passwordHash: await hashPassword(password.data), createdAt: now, updatedAt: now } },
+    { upsert: true, runValidators: true, timestamps: false },
+  );
+  if (!created.upsertedId) {
+    return { action: 'conflict', message: 'A staff account with that email appeared during setup. Run the command again to check its role.' };
+  }
+  await recordAudit({
+    actor: { kind: 'System' },
+    action: 'admin.super_admin_created',
+    resource: { type: 'Admin', id: created.upsertedId },
+    metadata: { email },
+  });
+  return { action: 'created', email, message: 'Super Admin created. Remove the seed password from the environment.' };
 }
 
 export interface BootstrapResult {
@@ -74,7 +163,7 @@ export interface BootstrapResult {
   superAdmin: SuperAdminResult;
 }
 
-export async function bootstrapDatabase(opts: { rotatePassword?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<BootstrapResult> {
+export async function bootstrapDatabase(opts: SuperAdminOptions = {}, env: NodeJS.ProcessEnv = process.env): Promise<BootstrapResult> {
   const rbac = await syncRbac();
 
   let settingsAdded = 0;

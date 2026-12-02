@@ -10,7 +10,20 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
     />
-    <meta name="theme-color" content="#2f3fc4" />
+    <meta name="theme-color" content="#ef6268" />
+    <!-- Applies the saved theme before the first paint, so dark-mode visitors never see a light flash. Keep in step with
+         contexts/theme-context.tsx (storage key and the three choices). -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('jobsetu-theme') || 'light';
+          var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {
+          /* Storage can be blocked; the default light theme applies. */
+        }
+      })();
+    </script>
     <meta
       name="description"
       content="Discover fresher jobs, internships, remote work, government vacancies and MNC hiring drives across India. No sign-up required to browse."

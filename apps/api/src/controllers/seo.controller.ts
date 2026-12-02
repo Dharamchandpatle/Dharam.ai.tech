@@ -1,14 +1,15 @@
-import { SITEMAP_CHUNK_SIZE, seoLandingQuerySchema, seoResolveQuerySchema, sitemapParamsSchema, sitemapQuerySchema } from '@jobsetu/shared';
+import { SITEMAP_CHUNK_SIZE, objectIdSchema, seoLandingQuerySchema, seoRedirectCreateSchema, seoRedirectListSchema, seoResolveQuerySchema, sitemapParamsSchema, sitemapQuerySchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { env } from '../config/env';
 import { landingPage } from '../services/seo/landing';
 import { seoOverview } from '../services/seo/overview';
 import { robotsTxt } from '../services/seo/robots';
-import { resolveSlug } from '../services/seo/redirects';
+import { redirectManagement, resolveSlug } from '../services/seo/redirects';
+import { recordAudit } from '../services/audit.service';
 import { pageOf, sitemapEntries, sitemapIndexXml, sitemapUrlsetXml } from '../services/seo/sitemap';
 import { seoSettings } from '../services/seo/settings';
 import { ApiError } from '../utils/api-error';
-import { sendSuccess } from '../utils/api-response';
+import { sendPaginated, sendSuccess } from '../utils/api-response';
 
 /** Search engines may cache these for an hour; a changed page is picked up on the next crawl. */
 const CRAWL_CACHE = 'public, max-age=3600';
@@ -67,5 +68,26 @@ export const seoController = {
   async overview(_req: Request, res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     sendSuccess(res, await seoOverview());
+  },
+
+  async redirects(req: Request, res: Response) {
+    const query = seoRedirectListSchema.parse(req.query);
+    const result = await redirectManagement.list(query.page, query.limit, query.entityType);
+    res.setHeader('Cache-Control', 'no-store');
+    sendPaginated(res, result.items, result.pagination);
+  },
+
+  async createRedirect(req: Request, res: Response) {
+    const input = seoRedirectCreateSchema.parse(req.body);
+    const row = await redirectManagement.create(input);
+    await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.redirect_create', resource: { type: 'SlugRedirect', id: row._id }, changes: { after: input } });
+    sendSuccess(res, { id: String(row._id), ...input }, 201);
+  },
+
+  async removeRedirect(req: Request, res: Response) {
+    const id = objectIdSchema.parse(req.params.id);
+    const row = await redirectManagement.remove(id);
+    await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.redirect_remove', resource: { type: 'SlugRedirect', id }, changes: { before: { entityType: row.entityType, fromSlug: row.fromSlug, toSlug: row.toSlug } } });
+    res.status(204).end();
   },
 };

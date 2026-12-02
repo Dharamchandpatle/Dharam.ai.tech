@@ -2,18 +2,49 @@ import { z } from 'zod';
 import {
   ACCOUNT_STATUSES,
   APPLY_METHODS,
+  EDUCATION_LEVELS,
   EXPERIENCE_LEVELS,
   JOB_SECTORS,
   JOB_STATUSES,
   JOB_TYPES,
+  type JobStatus,
   REPORT_REASONS,
   REPORT_STATUSES,
   REPORT_TARGETS,
+  SALARY_PERIODS,
   SUBMISSION_STATUSES,
   SYSTEM_ROLES,
   WORK_MODES,
 } from '../constants/enums';
-import { booleanQuery, csvList, objectIdSchema, paginationQuerySchema } from './common';
+import { booleanQuery, csvList, objectIdSchema, paginationQuerySchema, slugSchema } from './common';
+import { emailSchema } from './auth';
+import { mediaLinkSchema } from './platform-operations';
+
+const optionalLines = (length: number) => z.array(z.string().trim().min(1).max(length)).max(30).optional();
+const jobMoney = z.number().min(0).max(100_000_000).nullable();
+const jobWebLink = z.string().trim().url().max(500).refine((url) => /^https?:\/\//i.test(url), 'Use an http or https link');
+export const adminJobDetailsSchema = z.object({
+  slug: slugSchema.optional(),
+  experience: z.object({ min: z.number().min(0).max(50), max: z.number().min(0).max(50).nullable() }).optional(),
+  salary: z.object({
+    min: jobMoney, max: jobMoney, currency: z.string().regex(/^[A-Z]{3}$/), period: z.enum(SALARY_PERIODS),
+    isDisclosed: z.boolean(),
+  }).optional(),
+  openings: z.number().int().min(1).max(10_000).nullable().optional(),
+  batches: z.array(z.number().int().min(2000).max(2100)).max(30).optional(),
+  educationLevels: z.array(z.enum(EDUCATION_LEVELS)).max(EDUCATION_LEVELS.length).optional(),
+  responsibilities: optionalLines(500),
+  requirements: optionalLines(500),
+  qualifications: optionalLines(200),
+  benefits: optionalLines(300),
+  seo: z.object({
+    metaTitle: z.string().trim().max(70).nullable(),
+    metaDescription: z.string().trim().max(170).nullable(),
+    socialImage: mediaLinkSchema.nullable().optional(),
+  }).nullable().optional(),
+  officialSourceUrl: jobWebLink.nullable().optional(),
+});
+export type AdminJobDetailsInput = z.input<typeof adminJobDetailsSchema>;
 
 /** Admin job list. Server-side paging, filters and sorting; the same filters drive the CSV export. */
 export const ADMIN_JOB_SORTS = ['updated', 'created', 'postedAt', 'deadline', 'views', 'title'] as const;
@@ -23,6 +54,7 @@ export const adminJobListQuerySchema = paginationQuerySchema.extend({
   status: csvList(z.enum(JOB_STATUSES)),
   company: objectIdSchema.optional(),
   featured: booleanQuery,
+  queue: z.enum(['scheduled', 'closing_soon']).optional(),
   source: z.enum(['admin', 'employer', 'submission', 'import']).optional(),
   sort: z.enum(ADMIN_JOB_SORTS).default('updated'),
   dir: z.enum(['asc', 'desc']).default('desc'),
@@ -49,24 +81,57 @@ export const adminJobUpdateSchema = z
       .nullable(),
     applyEmail: z.string().trim().toLowerCase().email().max(254).nullable(),
     lastDateToApply: z.string().datetime({ offset: true }).nullable(),
-    openings: z.number().int().min(1).max(10_000).nullable(),
+    categoryId: objectIdSchema.nullable(),
     isUrgent: z.boolean(),
   })
+  .extend(adminJobDetailsSchema.shape)
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 export type AdminJobUpdateInput = z.input<typeof adminJobUpdateSchema>;
 
 /** Lifecycle actions. Each one has a fixed target status; `restore` returns an archived job to draft. */
-export const JOB_ADMIN_ACTIONS = ['publish', 'unpublish', 'expire', 'close', 'archive', 'restore'] as const;
+export const JOB_ADMIN_ACTIONS = ['submit_for_review', 'approve', 'reject', 'schedule', 'cancel_schedule', 'publish', 'unpublish', 'expire', 'close', 'archive', 'restore'] as const;
 export type JobAdminAction = (typeof JOB_ADMIN_ACTIONS)[number];
 
+export const JOB_TRANSITIONS: Record<JobAdminAction, { from: JobStatus[]; to?: JobStatus; permission: string }> = {
+  submit_for_review: { from: ['draft', 'rejected'], to: 'pending_review', permission: 'job:update' },
+  approve: { from: ['pending_review'], to: 'approved', permission: 'job:publish' },
+  reject: { from: ['pending_review'], to: 'rejected', permission: 'job:publish' },
+  schedule: { from: ['draft', 'approved'], permission: 'job:publish' },
+  cancel_schedule: { from: ['draft', 'approved'], permission: 'job:publish' },
+  publish: { from: ['draft', 'pending_review', 'approved', 'expired', 'closed'], to: 'published', permission: 'job:publish' },
+  unpublish: { from: ['published'], to: 'draft', permission: 'job:update' },
+  expire: { from: ['published'], to: 'expired', permission: 'job:update' },
+  close: { from: ['published'], to: 'closed', permission: 'job:update' },
+  archive: { from: ['draft', 'pending_review', 'approved', 'rejected', 'published', 'expired', 'closed'], to: 'archived', permission: 'job:delete' },
+  restore: { from: ['archived'], to: 'draft', permission: 'job:update' },
+};
+
+const jobReason = z.string().trim().min(5).max(500);
 export const adminJobStatusSchema = z.object({
   action: z.enum(JOB_ADMIN_ACTIONS),
+  reason: jobReason.optional(),
+  publishAt: z.string().datetime({ offset: true }).optional(),
+}).superRefine(({ action, reason, publishAt }, ctx) => {
+  if (action === 'reject' && !reason) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Enter a reason for rejection' });
+  if (action === 'schedule' && !publishAt) ctx.addIssue({ code: 'custom', path: ['publishAt'], message: 'Choose a publishing time' });
 });
+export type AdminJobStatusInput = z.output<typeof adminJobStatusSchema>;
+
+export const JOB_BULK_ACTIONS = ['submit_for_review', 'approve', 'publish', 'unpublish', 'expire', 'close', 'archive', 'restore', 'assign_category', 'update_deadline'] as const;
+
+export function jobBulkPermission(action: (typeof JOB_BULK_ACTIONS)[number]): string {
+  return action === 'assign_category' || action === 'update_deadline' ? 'job:update' : JOB_TRANSITIONS[action].permission;
+}
 
 export const adminJobBulkSchema = z.object({
   ids: z.array(objectIdSchema).min(1).max(100),
-  action: z.enum(JOB_ADMIN_ACTIONS),
+  action: z.enum(JOB_BULK_ACTIONS),
+  categoryId: objectIdSchema.nullable().optional(),
+  lastDateToApply: z.string().datetime({ offset: true }).nullable().optional(),
+}).superRefine(({ action, categoryId, lastDateToApply }, ctx) => {
+  if (action === 'assign_category' && categoryId === undefined) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Choose a category' });
+  if (action === 'update_deadline' && lastDateToApply === undefined) ctx.addIssue({ code: 'custom', path: ['lastDateToApply'], message: 'Choose a deadline or clear it' });
 });
 export type AdminJobBulkInput = z.input<typeof adminJobBulkSchema>;
 
@@ -76,6 +141,7 @@ export const adminJobFeatureSchema = z.object({ featured: z.boolean() });
 export const adminSubmissionListQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(100).optional(),
   status: z.enum(SUBMISSION_STATUSES).default('submitted'),
+  source: z.enum(['Employer', 'User', 'Guest']).optional(),
 });
 
 export const adminSubmissionDecisionSchema = z.discriminatedUnion('decision', [
@@ -114,18 +180,42 @@ export const adminReportTriageSchema = z
   });
 export type AdminReportTriageInput = z.input<typeof adminReportTriageSchema>;
 
-export const adminUserListQuerySchema = paginationQuerySchema.extend({
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((value) => {
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'Use a valid calendar date');
+
+const accountListQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(100).optional(),
-  status: z.enum(ACCOUNT_STATUSES).optional(),
+  verified: booleanQuery,
+  registeredFrom: isoDay.optional(),
+  registeredTo: isoDay.optional(),
 });
+const validRegistrationWindow = ({ registeredFrom, registeredTo }: { registeredFrom?: string; registeredTo?: string }) =>
+  !registeredFrom || !registeredTo || registeredFrom <= registeredTo;
+const registrationWindowError = { path: ['registeredTo'], message: 'End date must be on or after start date' };
+export const adminUserListQuerySchema = accountListQuerySchema.extend({ status: z.enum(ACCOUNT_STATUSES).optional() })
+  .refine(validRegistrationWindow, registrationWindowError);
+export const adminEmployerListQuerySchema = accountListQuerySchema.extend({ status: z.enum([...ACCOUNT_STATUSES, 'rejected']).optional() })
+  .refine(validRegistrationWindow, registrationWindowError);
+export type AdminEmployerListQuery = z.output<typeof adminEmployerListQuerySchema>;
 
 export const adminStatusChangeSchema = z.object({
   status: z.enum(['active', 'suspended']),
   reason: z.string().trim().min(3, 'Give a reason of at least 3 characters').max(500).optional(),
 });
 export type AdminStatusChangeInput = z.input<typeof adminStatusChangeSchema>;
+export const adminEmployerStatusSchema = adminStatusChangeSchema.extend({ status: z.enum(['active', 'suspended', 'rejected']) })
+  .refine(({ status, reason }) => status === 'active' || Boolean(reason), { path: ['reason'], message: 'Give a reason for this decision' });
+export type AdminEmployerStatusInput = z.output<typeof adminEmployerStatusSchema>;
 
 export const adminStaffRoleSchema = z.object({ role: z.enum(SYSTEM_ROLES) });
+
+export const staffInviteSchema = z.object({
+  name: z.string().trim().min(2).max(80), email: emailSchema,
+  role: z.enum(SYSTEM_ROLES).exclude(['super_admin']),
+});
+export type StaffInviteInput = z.output<typeof staffInviteSchema>;
 
 export const adminRolePermissionsSchema = z.object({
   permissions: z
@@ -136,8 +226,6 @@ export const adminRolePermissionsSchema = z.object({
 export type AdminRolePermissionsInput = z.input<typeof adminRolePermissionsSchema>;
 
 /** Analytics window. Dates are calendar days, interpreted in India Standard Time. */
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
-
 export const adminAnalyticsQuerySchema = z
   .object({
     from: isoDay,

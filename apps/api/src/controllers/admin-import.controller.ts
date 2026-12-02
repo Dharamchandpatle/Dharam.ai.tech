@@ -12,8 +12,9 @@ import { evaluateRows, previewSource, runSource, stageUpload, summarisePreview, 
 import { stagingService } from '../services/import/staging.service';
 import { checkApplicationLinks, closingSoonCount, runAutomationPass } from '../services/import/automation.service';
 import { createJobManually } from '../services/admin-job-create.service';
-import { ImportRun, JobSource, Job, StagedJob } from '../models';
+import { ImportRun, JobSource, Job, SchedulerRun, StagedJob } from '../models';
 import { recordAudit } from '../services/audit.service';
+import { hasPermission } from '../utils/permissions';
 
 
 const idParams = z.object({ id: objectIdSchema });
@@ -233,6 +234,9 @@ export const adminImportController = {
   async createJob(req: Request, res: Response) {
     const input = adminJobCreateSchema.parse(req.body ?? {});
     const staff = staffOf(res);
+    if ((input.publishNow || input.publishAt) && !hasPermission(staff.perms, 'job:publish')) {
+      throw ApiError.forbidden('Publishing or scheduling a job requires the job:publish permission.');
+    }
     sendSuccess(res, await createJobManually(input, { id: staff.id, email: staff.email, perms: staff.perms }, ctxOf(req, res)), 201);
   },
 
@@ -241,15 +245,16 @@ export const adminImportController = {
   async health(_req: Request, res: Response) {
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 60 * 60_000);
-    const [sources, stagedCounts, failedRuns, brokenLinks, brokenTop, closingSoon, scheduledDrafts, unverifiedImported] = await Promise.all([
+    const [sources, stagedCounts, failedRuns, brokenLinks, brokenTop, closingSoon, scheduledDrafts, unverifiedImported, tasks] = await Promise.all([
       JobSource.find({}).sort({ name: 1 }).select('name enabled nextRunAt health frequencyMinutes').lean(),
       StagedJob.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
       ImportRun.countDocuments({ status: 'failed', createdAt: { $gte: since } }),
       Job.countDocuments({ status: 'published', 'attribution.applicationUrlStatus': 'broken' }),
       Job.find({ status: 'published', 'attribution.applicationUrlStatus': 'broken' }).sort({ 'attribution.applicationUrlCheckedAt': -1 }).limit(20).select('title slug applyUrl attribution.applicationUrlCheckedAt').lean(),
       closingSoonCount(now),
-      Job.countDocuments({ status: 'draft', publishAt: { $ne: null } }),
+      Job.countDocuments({ status: { $in: ['draft', 'approved'] }, publishAt: { $ne: null } }),
       Job.countDocuments({ source: 'import', 'attribution.verification': 'unverified', status: 'published' }),
+      SchedulerRun.find().sort({ task: 1 }).select('task status completedAt durationMs').lean(),
     ]);
     sendSuccess(res, {
       generatedAt: now.toISOString(),
@@ -260,6 +265,7 @@ export const adminImportController = {
       closingSoon,
       scheduledDrafts,
       importedUnverifiedLive: unverifiedImported,
+      tasks: tasks.map(({ task, status, completedAt, durationMs, _id }) => ({ id: String(_id), task, status, completedAt, durationMs })),
     });
   },
 

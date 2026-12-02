@@ -14,6 +14,7 @@ import { DetailSkeleton } from '@/components/common/skeletons';
 import { Breadcrumbs } from '@/components/layout/breadcrumbs';
 import { ExploreLinks } from '@/components/layout/explore-links';
 import { CompanyLogo } from '@/components/jobs/company-logo';
+import { CmsBannerSlot } from '@/components/layout/cms-banner';
 import { ApplyPanel } from '@/components/job-detail/apply-panel';
 import { JobDetailSections } from '@/components/job-detail/detail-sections';
 import { JobStatusBadges } from '@/components/job-detail/status-badges';
@@ -25,6 +26,7 @@ import { useJob } from '@/hooks/use-jobs';
 import { snippet, useSeo } from '@/hooks/use-seo';
 import { useSlugResolution } from '@/hooks/use-slug-resolution';
 import { breadcrumbJsonLd, jobPostingJsonLd } from '@/lib/structured-data';
+import { mediaUrl } from '@/lib/media';
 import { formatDate, formatExperience, formatSalary, timeAgo } from '@/lib/format';
 import { paths, ROUTES } from '@/lib/routes';
 import { jobsService } from '@/services/jobs.service';
@@ -48,14 +50,15 @@ export default function JobDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
 
-  useDocumentTitle(job ? `${job.title} at ${job.company.name}` : undefined, job ? `${job.title} at ${job.company.name}. ${job.lifecycle.isExpired ? 'This listing has expired.' : 'Apply on the employer’s site.'}` : undefined);
+  const title = job?.seo?.metaTitle || (job ? `${job.title} at ${job.company.name}` : undefined);
+  const description = job?.seo?.metaDescription || snippet(job?.description);
+  useDocumentTitle(title, description ?? undefined);
   // Expired listings are never presented as open: no JobPosting markup, and search engines are asked not to list them.
   const expired = job?.lifecycle.isExpired ?? false;
   useSeo({
     canonicalPath: job ? paths.job(job.slug) : undefined,
     robots: expired ? 'noindex' : 'index',
-    title: job ? `${job.title} at ${job.company.name}` : undefined,
-    description: job ? snippet(job.description) : undefined,
+    title, description, ogImage: job?.seo?.socialImage ? mediaUrl(job.seo.socialImage) : null,
     jsonLd: job && url
       ? [
           ...(expired ? [] : [jobPostingJsonLd(job, url)]),
@@ -166,9 +169,11 @@ export default function JobDetailPage() {
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0">
           <JobDetailSections job={job} />
+          {job.officialSourceUrl && <p className="mt-5 text-sm"><a className="font-medium text-primary underline-offset-4 hover:underline" href={job.officialSourceUrl} target="_blank" rel="noopener noreferrer nofollow">View official source</a></p>}
         </div>
 
         <aside aria-label="Key facts" className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+          <CmsBannerSlot placement="sidebar" />
           <Card>
             <CardContent className="space-y-4 text-sm">
               <h2 className="font-semibold">Key facts</h2>

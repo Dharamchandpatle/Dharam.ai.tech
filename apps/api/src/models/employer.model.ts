@@ -24,6 +24,8 @@ const employerSchema = new Schema(
     companyName: { type: String, trim: true, maxlength: 120, default: null },
     company: { type: Schema.Types.ObjectId, ref: 'Company', default: null },
     status: { type: String, enum: ACCOUNT_STATUSES, default: 'pending' },
+    reviewDecision: { type: String, enum: ['approved', 'rejected', null], default: null },
+    reviewedAt: { type: Date, default: null },
     verifiedBy: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
     verifiedAt: { type: Date, default: null },
     ...accountFields,

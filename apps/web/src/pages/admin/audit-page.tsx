@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { EmptyState, ErrorState } from '@/components/common/states';
 import { Button } from '@/components/ui/button';
@@ -10,8 +11,11 @@ import { adminService } from '@/services/admin.service';
 
 /** Read-only trail of staff actions. Sensitive values are redacted by the server before they are stored. */
 export default function AuditPage() {
-  const [action, setAction] = useState('');
-  const [resourceType, setResourceType] = useState('');
+  const [params, setParams] = useSearchParams();
+  const action = params.get('action') ?? '';
+  const resourceType = params.get('resource') ?? '';
+  const setAction = (value: string) => setParams((current) => { const next = new URLSearchParams(current); if (value) next.set('action', value); else next.delete('action'); return next; }, { replace: true });
+  const setResourceType = (value: string) => setParams((current) => { const next = new URLSearchParams(current); if (value) next.set('resource', value); else next.delete('resource'); return next; }, { replace: true });
   const [resourceId, setResourceId] = useState('');
   const [page, setPage] = useState(1);
   const query = { action: action || undefined, resourceType: resourceType || undefined, resourceId: resourceId || undefined, page, limit: 25 };

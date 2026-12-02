@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LANDING_KINDS, SITEMAP_KINDS, SLUG_REDIRECT_TYPES } from '../constants/seo';
+import { paginationQuerySchema } from './common';
 
 const slug = z.string().trim().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a lowercase slug');
 
@@ -8,6 +9,11 @@ export const seoResolveQuerySchema = z.object({
   slug,
 });
 export type SeoResolveQuery = z.output<typeof seoResolveQuerySchema>;
+
+export const seoRedirectCreateSchema = z.object({ entityType: z.enum(SLUG_REDIRECT_TYPES), fromSlug: slug, toSlug: slug })
+  .refine(({ fromSlug, toSlug }) => fromSlug !== toSlug, { path: ['toSlug'], message: 'Choose a different destination.' });
+export const seoRedirectListSchema = paginationQuerySchema.extend({ entityType: z.enum(SLUG_REDIRECT_TYPES).optional() });
+export type SeoRedirectCreate = z.output<typeof seoRedirectCreateSchema>;
 
 export const seoLandingQuerySchema = z
   .object({

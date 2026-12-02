@@ -6,6 +6,7 @@ import { objectIdSchema, paginationQuerySchema } from './common';
 export const catalogAdminQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(100).optional(),
   deleted: z.enum(['true', 'false']).optional(),
+  type: z.enum(LOCATION_TYPES).optional(),
 });
 export type CatalogAdminQuery = z.output<typeof catalogAdminQuerySchema>;
 

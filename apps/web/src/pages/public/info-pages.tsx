@@ -1,18 +1,22 @@
-import type { JobReportInput, ReportReason } from '@jobsetu/shared';
+import { siteFaqSchema, siteStaticCopySchema, staticPageCmsSchema, STATIC_CMS_PAGES, STATIC_CMS_PATHS, type StaticCmsKey, type JobReportInput, type ReportReason } from '@jobsetu/shared';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRightIcon, CheckIcon, FlagIcon, MailIcon } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 import { PageContainer, PageHeader } from '@/components/layout/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/form-controls';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useSiteSettings, useWebsitePreferences } from '@/hooks/use-site-settings';
 import { ROUTES, paths } from '@/lib/routes';
 import { SITE_CONTACT } from '@/lib/site';
 import { ApiRequestError } from '@/services/api-client';
 import { jobsService } from '@/services/jobs.service';
+import { CmsRichText } from '@/components/common/cms-content';
+import { useSeo } from '@/hooks/use-seo';
+import { NotFoundState } from '@/components/common/states';
 
 interface InfoPageProps {
   title: string;
@@ -25,21 +29,49 @@ interface InfoPageProps {
 
 /** Prose layout shared by the information and legal pages. */
 function InfoPage({ title, description, crumb, eyebrow = 'JobSetu', draft = false, children }: InfoPageProps) {
-  useDocumentTitle(title, description);
+  const { pathname } = useLocation();
+  const key = pathname.replace(/^\/|\/$/g, '');
+  const settings = useSiteSettings().data;
+  const timeZone = useWebsitePreferences()?.timezone ?? 'Asia/Kolkata';
+  const managed = staticPageCmsSchema.safeParse(settings?.[`cms.${key}`]).data;
+  const publishedAt = settings?.[`cms.${key}.publishedAt`];
+  const pageTitle = managed?.title || title;
+  const pageDescription = managed?.description || description;
+  useDocumentTitle(managed?.metaTitle || pageTitle, managed?.metaDescription || pageDescription);
+  useSeo({ canonicalPath: pathname, title: managed?.metaTitle || pageTitle, description: managed?.metaDescription || pageDescription, robots: draft && !managed ? 'noindex' : 'index' });
   return (
     <>
       <PageHeader
         eyebrow={eyebrow}
-        title={title}
-        description={description}
+        title={pageTitle}
+        description={pageDescription}
         breadcrumbs={[{ label: crumb }]}
-        actions={draft ? <Badge variant="accent">Draft: pending review</Badge> : undefined}
+        actions={draft && !managed ? <Badge variant="accent">Draft: pending review</Badge> : undefined}
       />
       <PageContainer width="prose" className="space-y-8 py-10 text-[16px] leading-relaxed">
-        {children}
+        {managed && <CmsRichText source={managed.content} />}
+        {(!managed || key === 'contact' || key === 'report-job') && children}
+        {managed && typeof publishedAt === 'string' && <p className="text-sm text-muted-foreground">Last updated {new Date(publishedAt).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone })}</p>}
       </PageContainer>
     </>
   );
+}
+
+export function ManagedInfoPage({ page }: { page: StaticCmsKey }) {
+  const title = STATIC_CMS_PAGES[page];
+  return <InfoPage title={title} crumb={title} description="" draft>
+    {page === 'employer-information' ? <Link to={ROUTES.employerRegister} className="font-medium text-primary underline">Register as an employer</Link> :
+      <p className="text-muted-foreground">This page is awaiting publication.</p>}
+  </InfoPage>;
+}
+
+export function ManagedPageAlias() {
+  const { slug } = useParams();
+  const settings = useSiteSettings();
+  if (settings.isPending) return <p role="status" className="p-6">Loading page…</p>;
+  const key = slug && (Object.keys(STATIC_CMS_PAGES) as StaticCmsKey[]).find((page) =>
+    staticPageCmsSchema.safeParse(settings.data?.[`cms.${page}`]).data?.slug === slug);
+  return key ? <Navigate replace to={STATIC_CMS_PATHS[key]} /> : <NotFoundState title="Page not found" links={[{ label: 'Home', to: '/' }]} />;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -52,11 +84,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function AboutPage() {
+  const copy = siteStaticCopySchema.safeParse(useSiteSettings().data?.['site.static_copy']).data;
   return (
     <InfoPage
       title="About JobSetu"
       crumb="About"
-      description="JobSetu is a job discovery platform for India: fresher jobs, internships, experienced roles, remote work, government vacancies and hiring drives."
+      description={copy?.about || 'JobSetu is a job discovery platform for India: fresher jobs, internships, experienced roles, remote work, government vacancies and hiring drives.'}
     >
       <Section title="What we do">
         <p>
@@ -281,11 +314,13 @@ const FAQ_ITEMS: { q: string; a: ReactNode }[] = [
 ];
 
 export function FaqPage() {
+  const custom = siteFaqSchema.safeParse(useSiteSettings().data?.['site.faq']).data ?? [];
+  const questions = [...FAQ_ITEMS, ...custom.map(({ question, answer }) => ({ q: question, a: answer }))];
   return (
     <InfoPage title="Frequently asked questions" crumb="FAQ" eyebrow="Help" description="Answers to the questions candidates and employers ask most often.">
       <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-        {FAQ_ITEMS.map((item) => (
-          <li key={item.q}>
+        {questions.map((item, index) => (
+          <li key={`${index}-${item.q}`}>
             <details className="group px-5 py-4">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium outline-none focus-visible:text-primary">
                 {item.q}
@@ -301,8 +336,9 @@ export function FaqPage() {
 }
 
 export function ContactPage() {
+  const copy = siteStaticCopySchema.safeParse(useSiteSettings().data?.['site.static_copy']).data;
   return (
-    <InfoPage title="Contact JobSetu" crumb="Contact" eyebrow="Help" description={SITE_CONTACT.supportNote}>
+    <InfoPage title="Contact JobSetu" crumb="Contact" eyebrow="Help" description={copy?.contact || SITE_CONTACT.supportNote}>
       <Card className="flex items-start gap-4 p-6">
         <MailIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
         <div className="space-y-1">

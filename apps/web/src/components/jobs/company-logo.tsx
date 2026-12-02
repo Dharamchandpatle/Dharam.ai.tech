@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { mediaUrl } from '@/lib/media';
 
 /**
  * Brand-consistent monogram used whenever a company has no logo, or its image fails to load.
@@ -42,7 +43,7 @@ export function CompanyLogo({
   if (logoUrl && !failed) {
     return (
       <img
-        src={logoUrl}
+        src={mediaUrl(logoUrl)}
         alt={`${name} logo`}
         width={64}
         height={64}

@@ -20,16 +20,20 @@ export interface SettingRow {
   group: string;
   description: string | null;
   isPublic: boolean;
-  updatedAt: string;
+  updatedAt: string | null;
 }
 
 const enc = encodeURIComponent;
 
 export const adminCatalogService = {
-  async list(entity: CatalogEntity, query: { q?: string; page: number; limit: number; deleted?: boolean }) {
+  async importCsv(entity: CatalogEntity, csv: string) {
+    return (await apiRequest<{ created: number; failures: { record: number; message: string }[] }>(`/api/v1/admin/${entity}/import`, { method: 'POST', body: { csv } })).data;
+  },
+  async list(entity: CatalogEntity, query: { q?: string; page: number; limit: number; deleted?: boolean; type?: string }) {
     const q: Record<string, string> = { page: String(query.page), limit: String(query.limit) };
     if (query.q) q.q = query.q;
     if (query.deleted) q.deleted = 'true';
+    if (query.type) q.type = query.type;
     const { data, meta } = await apiRequest<CatalogRow[], PaginatedMeta>(`/api/v1/admin/${entity}`, { query: q });
     return { items: data, pagination: meta!.pagination };
   },

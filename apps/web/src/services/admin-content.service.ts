@@ -1,4 +1,4 @@
-import type { AdminArticleDTO, ArticleCreateInput, ArticleUpdateInput, PaginationMeta } from '@jobsetu/shared';
+import type { AdminArticleDTO, ArticleCreateInput, ArticleUpdateInput, ContentStatus, PaginationMeta } from '@jobsetu/shared';
 import { apiRequest } from './api-client';
 
 /**
@@ -9,7 +9,7 @@ import { apiRequest } from './api-client';
 export interface AdminArticleQuery {
   page?: number;
   limit?: number;
-  status?: 'draft' | 'published' | 'archived';
+  status?: ContentStatus | 'scheduled';
   category?: string;
   q?: string;
 }
@@ -55,6 +55,9 @@ export const adminContentService = {
 
   async deleteArticle(id: string) {
     await apiRequest<null>(`/api/v1/admin/articles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  async restoreArticle(id: string, revision: string) {
+    return (await apiRequest<AdminArticleDTO>(`/api/v1/admin/articles/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revision)}/restore`, { method: 'POST' })).data;
   },
 
   async seoOverview(signal?: AbortSignal) {

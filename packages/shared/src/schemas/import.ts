@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IMPORT_FIELDS, PUBLISH_POLICIES } from '../constants/import';
 import { objectIdSchema, paginationQuerySchema } from './common';
+import { adminJobDetailsSchema } from './admin';
 
 const httpsUrl = z
   .string()
@@ -90,6 +91,6 @@ export const adminJobCreateSchema = z.object({
   lastDateToApply: z.string().datetime({ offset: true }).nullable().default(null),
   publishAt: z.string().datetime({ offset: true }).nullable().default(null),
   publishNow: z.boolean().default(false),
-});
+}).extend(adminJobDetailsSchema.shape);
 export type AdminJobCreateInput = z.input<typeof adminJobCreateSchema>;
 export type AdminJobCreateOutput = z.output<typeof adminJobCreateSchema>;

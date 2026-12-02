@@ -15,6 +15,15 @@ import { slugify } from '@/lib/slug';
 import { cn } from '@/lib/utils';
 import { NavDropdown, MenuColumn, menuLinkClass } from './nav-dropdown';
 import { NAV_OWN_JOB_PATHS, NAV_PRIMARY } from './nav-links';
+import { navigationCmsSchema, siteNavigationSchema, type NavigationCms } from '@jobsetu/shared';
+import { useSiteSettings } from '@/hooks/use-site-settings';
+import { CmsLink } from '@/components/common/cms-content';
+
+function usePrimaryNavigation() {
+  const settings = useSiteSettings().data;
+  const visible = siteNavigationSchema.safeParse(settings?.['site.navigation']).data;
+  return !visible ? NAV_PRIMARY : NAV_PRIMARY.filter((item) => item.key !== 'home' && visible.includes(item.key));
+}
 import { NotificationBell } from './notification-bell';
 
 /** Below this width the links move into the drawer. The full row needs about 1240px. */
@@ -191,6 +200,8 @@ function MenuLink({ to, label, count }: { to: string; label: string; count?: num
 
 /** Mobile drawer. Groups use <details> so they open and close with the keyboard and screen readers without extra code. */
 function MobileNav({ onNavigate }: { onNavigate: () => void }) {
+  const items = usePrimaryNavigation();
+  const custom = navigationCmsSchema.safeParse(useSiteSettings().data?.['cms.navigation']).data;
   const states = useStateGroups().slice(0, 12);
   const cities = useTopCities(6);
   const categories = useTopCategories(6);
@@ -233,7 +244,8 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
         <SearchIcon /> Search jobs, companies, places
       </Button>
 
-      <details className="group rounded-md" open={pathname.startsWith('/jobs')}>
+      {custom ? <ConfiguredNav config={custom} mobile onNavigate={onNavigate} /> : <>
+      {items.some((item) => item.key === 'all-jobs') && <details className="group rounded-md" open={pathname.startsWith('/jobs')}>
         <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-3 text-[15px] font-medium hover:bg-secondary">
           All Jobs <ChevronDownIcon className="size-4 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
@@ -247,11 +259,11 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
           <p className="px-3 pt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Categories</p>
           {categories.map((c) => link(paths.jobsByCategory(c.slug), c.name))}
         </div>
-      </details>
+      </details>}
 
-      {NAV_PRIMARY.filter((n) => n.key !== 'all-jobs' && n.key !== 'government' && n.key !== 'home').map((n) => link(n.to, n.label))}
+      {items.filter((n) => n.key !== 'all-jobs' && n.key !== 'government' && n.key !== 'home').map((n) => link(n.to, n.label))}
 
-      <details className="group rounded-md">
+      {items.some((item) => item.key === 'government') && <details className="group rounded-md">
         <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-3 text-[15px] font-medium hover:bg-secondary">
           Government Jobs <ChevronDownIcon className="size-4 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
@@ -260,7 +272,8 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
           <p className="px-3 pt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">By state</p>
           {states.map((s) => link(paths.jobsByState(s.slug), s.name))}
         </div>
-      </details>
+      </details>}
+      </>}
 
       <div className="my-3 border-t" />
       <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Account</p>
@@ -269,7 +282,32 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   );
 }
 
+export function ConfiguredNav({ config, mobile = false, onNavigate }: { config: NavigationCms; mobile?: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const items = config.items.filter((item) => item.enabled && item.device !== (mobile ? 'desktop' : 'mobile'));
+  const plainLink = (item: { url: string; label: string }, className = menuLinkClass) =>
+    <CmsLink href={item.url} aria-current={pathname === item.url ? 'page' : undefined} className={className} onClick={onNavigate}>{item.label}</CmsLink>;
+  const children = (item: NavigationCms['items'][number]) => <>
+    {plainLink(item)}
+    {item.children.map((child, index) => <div key={index}>{plainLink(child)}</div>)}
+  </>;
+  const direct = mobile ? items : items.slice(0, 5);
+  return <>
+    {direct.map((item, index) => item.children.length ? mobile ? <details className="rounded-md px-2 py-1" key={index}>
+      <summary className="cursor-pointer py-2 font-medium">{item.label}</summary>
+      <div className="pl-2">{children(item)}</div>
+    </details> : <NavDropdown key={index} compact label={item.label} active={item.url === pathname} align={index > 2 ? 'right' : 'left'}>
+      {children(item)}
+    </NavDropdown> : <div key={index}>{plainLink(item, cn(menuLinkClass, mobile ? 'py-3' : 'max-w-32 truncate'))}</div>)}
+    {!mobile && items.length > direct.length && <NavDropdown compact label="More" active={false} align="right">
+      {items.slice(direct.length).map((item, index) => <div key={index} className="border-b py-1 last:border-0">{children(item)}</div>)}
+    </NavDropdown>}
+  </>;
+}
+
 export function SiteHeader() {
+  const items = usePrimaryNavigation();
+  const custom = navigationCmsSchema.safeParse(useSiteSettings().data?.['cms.navigation']).data;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { pathname } = useLocation();
   const scrolled = useScrolledPast(8);
@@ -292,7 +330,8 @@ export function SiteHeader() {
         <Logo />
 
         <nav className={cn(DESKTOP_NAV, 'min-w-0 flex-1 items-center justify-center gap-0.5')} aria-label="Primary">
-          {NAV_PRIMARY.map((item) => {
+          {/* The logo already links home, so the row starts with the job sections. */}
+          {custom ? <ConfiguredNav config={custom} /> : items.filter((item) => item.key !== 'home').map((item) => {
             const active = isActive(item.key, item.to);
             if (item.key === 'all-jobs') {
               return (
@@ -314,7 +353,7 @@ export function SiteHeader() {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'shrink-0 whitespace-nowrap rounded-md px-2.5 py-2 text-sm font-medium outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40',
+                  'shrink-0 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40',
                   active ? 'bg-primary-soft text-primary' : 'text-muted-foreground',
                 )}
               >

@@ -60,9 +60,21 @@ export async function seedDatabase({ reset }: { reset: boolean }) {
     return { rbac, skipped: true };
   }
 
-  const categories = await Category.insertMany(CATEGORIES);
-  const locations = await Location.insertMany(LOCATIONS);
-  const skills = await Skill.insertMany(SKILLS.map((name) => ({ name, slug: slugify(name) })));
+  const skillDefaults = SKILLS.map((name) => ({ name, slug: slugify(name) }));
+  for (const category of CATEGORIES) {
+    await Category.updateOne({ slug: category.slug }, { $setOnInsert: category }, { upsert: true });
+  }
+  for (const location of LOCATIONS) {
+    await Location.updateOne({ slug: location.slug }, { $setOnInsert: location }, { upsert: true });
+  }
+  for (const skill of skillDefaults) {
+    await Skill.updateOne({ slug: skill.slug }, { $setOnInsert: skill }, { upsert: true });
+  }
+  const [categories, locations, skills] = await Promise.all([
+    Category.find({ slug: { $in: CATEGORIES.map((item) => item.slug) } }),
+    Location.find({ slug: { $in: LOCATIONS.map((item) => item.slug) } }),
+    Skill.find({ slug: { $in: skillDefaults.map((item) => item.slug) } }),
+  ]);
   const companies = await Company.insertMany(
     COMPANIES.map((c) => ({ ...c, website: `https://example.com/${c.slug}` })),
   );
@@ -183,7 +195,7 @@ const SAMPLE_ARTICLES = [
 async function seedSampleArticles(now: number): Promise<number> {
   const author = await Admin.findOne({}).select('_id').lean<{ _id: Types.ObjectId }>();
   if (!author) {
-    logger.info('No staff account yet, so sample articles were not created. Run the super admin seed first.');
+    logger.info('Sample articles require a staff author. Set MONGODB_IN_MEMORY=false and run npm run db:seed to provision staff in a persistent database.');
     return 0;
   }
   const docs = SAMPLE_ARTICLES.map((a, i) => ({

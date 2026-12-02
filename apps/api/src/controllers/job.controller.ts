@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import { validatedParams, validatedQuery } from '../middleware/validate';
 import { applyClickSchema, jobDetailQuerySchema, jobEventSchema, jobReportSchema } from '@jobsetu/shared';
 import { jobService } from '../services/job.service';
+import { DiscoveryEvent, Skill } from '../models';
+import { logger } from '../config/logger';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
 import {
   jobListQuerySchema,
@@ -11,7 +13,16 @@ import {
 
 export const jobController = {
   async list(_req: Request, res: Response) {
-    const { items, pagination, facets } = await jobService.list(validatedQuery(res, jobListQuerySchema));
+    const query = validatedQuery(res, jobListQuerySchema);
+    const { items, pagination, facets } = await jobService.list(query);
+    if (query.page === 1 && query.skill?.length) {
+      try {
+        const skills = await Skill.find({ slug: { $in: query.skill }, isActive: true }).select('_id').lean();
+        if (skills.length) await DiscoveryEvent.insertMany(skills.map((skill) => ({ kind: 'skill_search', target: skill._id })));
+      } catch {
+        logger.warn('Skill filter analytics could not be recorded');
+      }
+    }
     res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     sendPaginated(res, items, pagination, { facets });
   },

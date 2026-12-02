@@ -28,7 +28,7 @@ const iconClass = 'pointer-events-none absolute left-3.5 top-1/2 size-4 -transla
  * Multi-field job search. Skill and company are typed, then matched against the API's own lists on submit,
  * so a search never sends a name the API does not know.
  */
-export function HeroSearch({ onSearch, className }: { onSearch?: (path: string) => void; className?: string }) {
+export function HeroSearch({ onSearch, className, placeholder }: { onSearch?: (path: string) => void; className?: string; placeholder?: string }) {
   const ids = { q: useId(), location: useId(), category: useId(), skill: useId(), company: useId(), err: useId() };
   const { data: locations } = useLocations();
   const { data: categories } = useCategories();
@@ -101,7 +101,7 @@ export function HeroSearch({ onSearch, className }: { onSearch?: (path: string) 
             onChange={(e) => setKeyword(e.target.value)}
             maxLength={120}
             autoComplete="off"
-            placeholder="Job title, keyword or company"
+            placeholder={placeholder || 'Job title, keyword or company'}
             className={fieldClass}
           />
         </div>

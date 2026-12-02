@@ -1,10 +1,17 @@
-import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SLUG_REDIRECT_TYPES, seoRedirectCreateSchema, type SlugRedirectType } from '@jobsetu/shared';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminContentService } from '@/services/admin-content.service';
 import { ApiRequestError } from '@/services/api-client';
+import { AdminPagination, AdminTable, MutationFeedback, QueryContent, useAdminFilters } from '@/components/admin/admin-data';
+import { Button } from '@/components/ui/button';
+import { Input, Select } from '@/components/ui/form-controls';
+import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { workspaceService } from '@/services/admin-workspace.service';
 
 const KIND_LABEL: Record<string, string> = {
   static: 'Static pages',
@@ -19,12 +26,69 @@ const KIND_LABEL: Record<string, string> = {
 
 const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
+interface RedirectRow { id: string; entityType: SlugRedirectType; fromSlug: string; toSlug: string; updatedAt: string }
+
+export function RedirectsPage() {
+  const { params, page, setFilter } = useAdminFilters();
+  const { can } = useAdminPerms();
+  const [removing, setRemoving] = useState<RedirectRow | null>(null);
+  const qc = useQueryClient();
+  const entityType = params.get('entityType') ?? '';
+  const path = '/seo/redirects';
+  const key = ['admin', 'redirects'];
+  const data = useQuery({ queryKey: [...key, page, entityType], queryFn: () => workspaceService.list<RedirectRow>(path, { page, entityType: entityType || undefined }) });
+  async function refresh() { await Promise.all([qc.invalidateQueries({ queryKey: key }), qc.invalidateQueries({ queryKey: ['admin', 'seo'] })]); }
+  const save = useMutation({ mutationFn: (form: FormData) => {
+    const payload = seoRedirectCreateSchema.safeParse(Object.fromEntries(form));
+    if (!payload.success) throw new Error(payload.error.issues[0]?.message);
+    return workspaceService.write(path, 'POST', payload.data);
+  }, onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (row: RedirectRow) => workspaceService.write(`${path}/${row.id}`, 'DELETE'),
+    onSuccess: async () => { setRemoving(null); await refresh(); } });
+  return <>
+    <PageHeader title="URL redirects" description="Point an old job, company or article slug to an existing public page." />
+    {can('setting:configure') && <Card className="mb-4 p-4">
+      <form className="grid gap-3 md:grid-cols-3" onSubmit={(event) => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)); }}>
+        <label className="grid gap-1.5 text-sm font-medium">Page type<Select name="entityType">{SLUG_REDIRECT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}</Select></label>
+        <label className="grid gap-1.5 text-sm font-medium">Old slug<Input name="fromSlug" maxLength={200} required /></label>
+        <label className="grid gap-1.5 text-sm font-medium">Destination slug<Input name="toSlug" maxLength={200} required /></label>
+        <div><Button disabled={save.isPending}>Add redirect</Button></div>
+      </form>
+      <MutationFeedback error={save.error} message={save.isSuccess ? 'Redirect added.' : null} />
+    </Card>}
+    <Select className="mb-4 w-auto" aria-label="Filter redirects" value={entityType} onChange={(event) => setFilter('entityType', event.target.value)}>
+      <option value="">All page types</option>{SLUG_REDIRECT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+    </Select>
+    {removing && <Card className="mb-4 space-y-3 p-4">
+      <p>Remove the mapping from {removing.fromSlug} to {removing.toSlug}?</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(removing)}>Confirm removal</Button>
+        <Button variant="outline" onClick={() => setRemoving(null)}>Keep redirect</Button>
+      </div><MutationFeedback error={remove.error} />
+    </Card>}
+    <QueryContent query={data}>{data.data && <>
+      <AdminTable title="URL redirects" rows={data.data.items} columns={[
+        { name: 'Page type', render: (row) => row.entityType }, { name: 'Old slug', render: (row) => row.fromSlug },
+        { name: 'Destination', render: (row) => row.toSlug }, { name: 'Updated', render: (row) => dateText(row.updatedAt) },
+        { name: 'Actions', render: (row) => can('setting:configure') && <Button size="sm" variant="outline" onClick={() => setRemoving(row)}>Remove</Button> },
+      ]} />
+      <AdminPagination data={data.data.pagination} onChange={(value) => setFilter('page', String(value))} />
+    </>}</QueryContent>
+  </>;
+}
+
 /**
  * Search readiness, from live database counts. Nothing here claims Google has indexed a page: these figures describe
  * what JobSetu publishes (sitemaps, robots and meta tags), not what a search engine has done with it.
  */
 export function AdminSeoPage() {
+  const [params] = useSearchParams();
+  const section = params.get('section');
   const overview = useQuery({ queryKey: ['admin', 'seo', 'overview'], queryFn: ({ signal }) => adminContentService.seoOverview(signal) });
+  useEffect(() => {
+    if (!overview.isSuccess || (section !== 'sitemaps' && section !== 'metadata' && section !== 'links')) return;
+    document.getElementById(`seo-${section}`)?.scrollIntoView({ block: 'start' });
+  }, [section, overview.isSuccess]);
 
   if (overview.isPending) return <p className="text-sm text-muted-foreground" role="status">Checking search readiness…</p>;
   if (overview.isError) {
@@ -65,7 +129,7 @@ export function AdminSeoPage() {
       </div>
 
       <section aria-labelledby="sitemaps-heading" className="mt-8">
-        <h2 id="sitemaps-heading" className="mb-3 text-lg font-semibold">Sitemaps</h2>
+        <h2 id="sitemaps-heading" className="mb-3 text-lg font-semibold"><span id="seo-sitemaps" className="scroll-mt-20">Sitemaps</span></h2>
         <p className="mb-3 text-sm text-muted-foreground">Generated at {dateText(d.sitemapsGeneratedAt)}. Each kind is cached for ten minutes.</p>
         <Card>
           <div className="overflow-x-auto">
@@ -94,7 +158,7 @@ export function AdminSeoPage() {
       <section aria-labelledby="metadata-heading" className="mt-8 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle id="metadata-heading">Missing descriptions</CardTitle>
+            <CardTitle id="metadata-heading"><span id="seo-metadata" className="scroll-mt-20">Missing descriptions</span></CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p>{d.articleMetadata.missingDescription} published article(s) without a meta description or summary.</p>
@@ -126,14 +190,14 @@ export function AdminSeoPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Broken application links</CardTitle>
+            <CardTitle><span id="seo-links" className="scroll-mt-20">Broken application links</span></CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p>{d.brokenApplyLinks.count} live listing(s) whose application link failed its last check.</p>
             <ul className="space-y-1">
               {d.brokenApplyLinks.sample.map((j) => (
                 <li key={j.slug}>
-                  <Link to={`/admin/jobs`} className="text-primary hover:underline">{j.title}</Link>
+                  <Link to={`/admin/jobs?q=${encodeURIComponent(j.slug)}`} className="text-primary hover:underline">{j.title}</Link>
                   <span className="text-xs text-muted-foreground"> · checked {dateText(j.checkedAt)}</span>
                 </li>
               ))}

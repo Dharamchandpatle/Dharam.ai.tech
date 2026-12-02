@@ -1,9 +1,17 @@
 import type { FilterQuery, Types } from 'mongoose';
 import { Company, type ICompany } from '../models';
 
-const BASIC = 'name slug logo type isVerified industry website';
+const BASIC = 'name slug logo type isVerified isFeatured industry website';
 
 export const companyRepository = {
+  async findAdminPage(filter: FilterQuery<ICompany>, skip: number, limit: number) {
+    const [rows, total] = await Promise.all([
+      Company.find(filter).sort({ name: 1, _id: 1 }).skip(skip).limit(limit)
+        .select(`${BASIC} description size headquarters foundedYear socialLinks isDeleted`).lean(),
+      Company.countDocuments(filter),
+    ]);
+    return { rows, total };
+  },
   /** Active companies matching a filter, unpaginated. The directory paginates after counting openJobs in memory. */
   findAllMatching(filter: FilterQuery<ICompany>) {
     return Company.find(filter).select(`${BASIC} description size headquarters foundedYear socialLinks`).lean().exec();

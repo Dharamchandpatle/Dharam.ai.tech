@@ -1,4 +1,4 @@
-import type { JobAdminAction, PaginatedMeta } from '@jobsetu/shared';
+import type { AdminJobBulkInput, AdminJobDetailsInput, AdminJobStatusInput, AdminJobUpdateInput, ExperienceLevel, JobSector, JobStatus, JobType, PaginatedMeta, SubmissionStatus, WorkMode } from '@jobsetu/shared';
 import { API_BASE, apiRequest } from './api-client';
 
 /** Admin API client. The console only calls these; every permission is enforced by the API, not by this file. */
@@ -18,32 +18,34 @@ export interface AdminJobRow {
   title: string;
   companyId: string;
   companyName: string;
-  status: 'draft' | 'pending_review' | 'published' | 'expired' | 'closed' | 'archived';
+  status: JobStatus;
   source: string;
   isFeatured: boolean;
   isUrgent: boolean;
+  verified: boolean;
   postedAt: string | null;
+  publishAt: string | null;
   lastDateToApply: string | null;
   views: number;
   applyClicks: number;
   updatedAt: string;
 }
 
-export interface AdminJobDetail extends AdminJobRow {
+export type AdminJobDetail = AdminJobRow & AdminJobDetailsInput & {
   description: string;
-  jobType: string;
-  workMode: string;
-  experienceLevel: string;
-  sector: string;
+  jobType: JobType;
+  workMode: WorkMode;
+  experienceLevel: ExperienceLevel;
+  sector: JobSector;
   applyMethod: 'external' | 'email';
   applyUrl: string | null;
   applyEmail: string | null;
   openings: number | null;
-}
+};
 
 export interface Submission {
   id: string;
-  status: 'pending' | 'approved' | 'rejected' | 'changes_requested';
+  status: SubmissionStatus;
   submittedAt: string;
   companyId: string | null;
   contact: { name: string; email: string; phone: string | null };
@@ -127,6 +129,7 @@ export interface Series {
 
 export interface Totals {
   jobs: number;
+  published: number;
   active: number;
   pendingReview: number;
   draft: number;
@@ -139,6 +142,17 @@ export interface Totals {
   employers: number;
   pendingSubmissions: number;
   openReports: number;
+  scheduled: number;
+  featured: number;
+  closingSoon: number;
+  articles: number;
+  activeUsers: number;
+  pendingEmployers: number;
+  pendingVerifications: number;
+  savedJobs: number;
+  newsletterSubscribers: number;
+  applyClicks: number;
+  reports: number;
 }
 
 export interface Period {
@@ -157,13 +171,26 @@ export interface Overview {
   previous: Period | null;
   growth: Record<'daily' | 'weekly' | 'monthly', Record<'registrations' | 'jobsPublished', { current: number; previous: number; changePct: number | null }>>;
   series: Series[];
+  upcomingDeadlines: { id: string; title: string; companyName: string; deadline: string }[];
   distributions: {
     categories: { id: string | null; name: string; count: number }[];
     cities: { id: string; name: string; count: number }[];
     topCompanies: { id: string; name: string; openJobs: number }[];
+    jobTypes: { id: string; name: string; count: number }[];
+    workModes: { id: string; name: string; count: number }[];
   };
-  engagement: { topJobs: { id: string; title: string; slug: string | null; companyName: string | null; views: number; applyClicks: number }[] };
-  popularSearches: null;
+  engagement: { topJobs: JobEngagement[]; mostClicked: JobEngagement[] };
+  popularSearches: { id: string; label: string; count: number }[] | null;
+  articlePerformance: { id: string; label: string; count: number; slug: string | null }[];
+}
+
+interface JobEngagement {
+  id: string;
+  title: string;
+  slug: string | null;
+  companyName: string | null;
+  views: number;
+  applyClicks: number;
 }
 
 export interface CompanyOption {
@@ -181,11 +208,12 @@ export const adminService = {
 
   jobs: (q: Q) => get<AdminJobRow[], PaginatedMeta>('/api/v1/admin/jobs', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),
   job: (id: string) => get<AdminJobDetail>(`/api/v1/admin/jobs/${enc(id)}`).then((r) => r.data),
-  updateJob: (id: string, body: Partial<Pick<AdminJobDetail, 'title' | 'description'>> & { lastDateToApply?: string | null; applyUrl?: string | null; isUrgent?: boolean }) =>
+  updateJob: (id: string, body: AdminJobUpdateInput) =>
     send<AdminJobDetail>('PATCH', `/api/v1/admin/jobs/${enc(id)}`, body),
-  jobAction: (id: string, action: JobAdminAction) => send<AdminJobDetail>('POST', `/api/v1/admin/jobs/${enc(id)}/status`, { action }),
-  bulkJobs: (ids: string[], action: JobAdminAction) =>
-    send<{ updated: string[]; failed: { id: string; reason: string }[] }>('POST', '/api/v1/admin/jobs/bulk', { ids, action }),
+  jobAction: (id: string, body: AdminJobStatusInput) => send<AdminJobDetail>('POST', `/api/v1/admin/jobs/${enc(id)}/status`, body),
+  verifyJob: (id: string, verified: boolean) => send('POST', `/api/v1/admin/jobs/${enc(id)}/verification`, { verified }),
+  bulkJobs: (body: AdminJobBulkInput) =>
+    send<{ updated: string[]; failed: { id: string; reason: string }[] }>('POST', '/api/v1/admin/jobs/bulk', body),
   setFeatured: (id: string, featured: boolean) => send<AdminJobDetail>('POST', `/api/v1/admin/jobs/${enc(id)}/feature`, { featured }),
   duplicateJob: (id: string) => send<AdminJobDetail>('POST', `/api/v1/admin/jobs/${enc(id)}/duplicate`),
   jobHistory: (id: string) => get<AuditRow[], PaginatedMeta>(`/api/v1/admin/jobs/${enc(id)}/history`).then((r) => r.data),

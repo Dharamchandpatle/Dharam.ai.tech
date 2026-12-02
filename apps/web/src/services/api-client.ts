@@ -42,8 +42,10 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   query?: Record<string, QueryValue>;
   body?: unknown;
+  file?: File;
   signal?: AbortSignal;
   keepalive?: boolean;
+  cache?: RequestCache;
 }
 
 // ---------- Silent session refresh ----------
@@ -81,7 +83,7 @@ export async function apiRequest<T, M = undefined>(
   options: RequestOptions = {},
   retried = false,
 ): Promise<{ data: T; meta?: M; requestId: string }> {
-  const { method = 'GET', query, body, signal, keepalive } = options;
+  const { method = 'GET', query, body, file, signal, keepalive, cache } = options;
   const qs = query ? toSearchParams(query).toString() : '';
   const url = `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 
@@ -91,9 +93,10 @@ export async function apiRequest<T, M = undefined>(
       method,
       signal,
       keepalive,
+      cache,
       credentials: 'include',
-      headers: { Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { Accept: 'application/json', ...((file || body !== undefined) && { 'Content-Type': file?.type ?? 'application/json' }) },
+      body: file ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;

@@ -32,6 +32,7 @@ const userSchema = new Schema(
     state: { type: String, trim: true, maxlength: 80, default: null },
     avatar: { type: mediaSchema, default: null },
     status: { type: String, enum: ACCOUNT_STATUSES, default: 'active' },
+    credentialVersion: { type: Number, default: 0 },
     skills: [{ type: Schema.Types.ObjectId, ref: 'Skill' }],
     preferences: {
       type: new Schema(
@@ -97,11 +98,13 @@ const userSchema = new Schema(
                 application_reminders: { type: Boolean, default: true },
                 announcements: { type: Boolean, default: true },
                 marketing: { type: Boolean, default: false },
+                newsletter: { type: Boolean, default: false },
               },
               { _id: false },
             ),
             default: () => ({}),
           },
+          lastNewsletterWeek: { type: String, default: null },
           messaging: {
             type: new Schema(
               {
@@ -145,6 +148,7 @@ userSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false, googleId: { $type: 'string' } } },
 );
 userSchema.index({ status: 1, createdAt: -1 });
+userSchema.index({ 'notificationSettings.categories.newsletter': 1, status: 1, _id: 1 });
 
 export type IUser = InferSchemaType<typeof userSchema> & SoftDeleteFields;
 export type UserDocument = HydratedDocument<IUser, SoftDeleteMethods>;

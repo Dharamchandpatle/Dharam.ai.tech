@@ -1,0 +1,198 @@
+import type { HomeCms, BannerCms, CmsKey, CmsDocument } from '@jobsetu/shared';
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import { bootstrapDatabase } from '../src/db/bootstrap';
+import { Admin, CmsBannerMetric, Company, Role } from '../src/models';
+import { hashPassword } from '../src/utils/password';
+import { env } from '../src/config/env';
+import { cookieHeader, cookies, lastMailToken, PASSWORD, signUp } from './helpers';
+
+const app = createApp();
+const origin = 'http://localhost:5173';
+const ownerEmail = 'release-owner@example.org';
+const ownerPassword = 'Release-Owner-Test-Password';
+let owner: string;
+let editor: string;
+
+async function login(email: string, password = PASSWORD) {
+  return cookieHeader(cookies(await request(app).post('/api/v1/auth/login').set('Origin', origin)
+    .send({ email, password, accountType: 'admin' }).expect(200)));
+}
+
+function staff(cookie = owner) {
+  const agent = request(app);
+  const base = '/api/v1/admin';
+  const headers = { Cookie: cookie, Origin: origin };
+  return {
+    get: (url: string) => agent.get(base + url).set(headers),
+    post: (url: string, payload: object = {}) => agent.post(base + url).set(headers).send(payload),
+    patch: (url: string, payload: object) => agent.patch(base + url).set(headers).send(payload),
+    put: (url: string, payload: object) => agent.put(base + url).set(headers).send(payload),
+    delete: (url: string) => agent.delete(base + url).set(headers),
+  };
+}
+const settings = () => request(app).get('/api/v1/site-settings').expect(200);
+const draft = (key: CmsKey, version: number, data: object) => staff().put(`/cms/${key}/draft`, { version, draft: data });
+const action = (key: CmsKey, version: number, name: string, rest: object = {}) =>
+  staff().post(`/cms/${key}/actions`, { version, action: name, ...rest });
+async function live(key: CmsKey, version: number): Promise<CmsDocument> {
+  await action(key, version, 'review').expect(200);
+  await action(key, version + 1, 'approve').expect(200);
+  const result = await action(key, version + 2, 'publish').expect(200);
+  return result.body.data as CmsDocument;
+}
+
+beforeAll(async () => {
+  await bootstrapDatabase({}, { SEED_ADMIN_EMAIL: ownerEmail, SEED_ADMIN_PASSWORD: ownerPassword });
+  const role = await Role.findOne({ slug: 'editor' }).orFail();
+  const editorEmail = 'release-editor@example.org';
+  await Admin.create({ name: 'Release editor', email: editorEmail, role: role._id, passwordHash: await hashPassword(PASSWORD) });
+  [owner, editor] = await Promise.all([login(ownerEmail, ownerPassword), login(editorEmail)]);
+});
+
+describe('CMS release workflow', () => {
+  it('keeps drafts private, detects concurrent writes, publishes and restores earlier homepage versions', async () => {
+    const home: HomeCms = {
+      hero: { title: 'First homepage', description: '', image: null, imageAlt: '', searchPlaceholder: 'Find a role',
+        trust: '', showStats: true, primary: { label: 'Browse jobs', url: '/jobs' }, secondary: null },
+      sections: [{ type: 'latest', heading: 'Recent roles', description: '', enabled: true, source: 'automatic',
+        items: [], limit: 4, layout: 'cards', device: 'all', cta: null }],
+    };
+    await request(app).get('/api/v1/admin/cms/home').expect(401);
+    const candidate = await signUp(app, 'release-candidate@example.org');
+    await staff(candidate.cookie).get('/cms/home').expect(403);
+    await staff(editor).put('/cms/home/draft', { version: 0, draft: home }).expect(403);
+    await draft('home', 0, home).expect(200);
+    await draft('home', 0, home).expect(409);
+    expect((await settings()).body.data).not.toHaveProperty(['cms.home']);
+    await action('home', 1, 'publish').expect(409);
+    const first = await live('home', 1);
+    expect((await settings()).body.data['cms.home']).toEqual(home);
+    await draft('home', first.version, { ...home, hero: { ...home.hero, title: 'Second homepage' } }).expect(200);
+    expect((await settings()).body.data['cms.home'].hero.title).toBe('First homepage');
+    const second = await live('home', first.version + 1);
+    const restored = await action('home', second.version, 'restore', { revisionId: first.revisions[0]!.id }).expect(200);
+    expect(restored.body.data.draft.hero.title).toBe('First homepage');
+    expect((await settings()).body.data['cms.home'].hero.title).toBe('Second homepage');
+    await live('home', restored.body.data.version);
+    expect((await settings()).body.data['cms.home'].hero.title).toBe('First homepage');
+  });
+
+  it('requires owner review for policy publication and rejects unrecognized or unsafe destinations', async () => {
+    const page = { title: 'Cookie policy test', slug: 'cookies-fixture', description: '', content: '# Owner-supplied text', metaTitle: '', metaDescription: '', ownerReviewed: false };
+    await draft('cookie-policy', 0, page).expect(200);
+    await action('cookie-policy', 1, 'review').expect(200);
+    await action('cookie-policy', 2, 'approve').expect(200);
+    await action('cookie-policy', 3, 'publish').expect(400);
+    expect((await settings()).body.data['cms.cookie-policy']).toBeUndefined();
+    await draft('cookie-policy', 3, { ...page, ownerReviewed: true }).expect(200);
+    const published = await live('cookie-policy', 4);
+    const nav = { items: [{ label: 'Cookies', url: '/pages/cookies-fixture', enabled: true, device: 'all', children: [] }] };
+    await draft('navigation', 0, nav).expect(200);
+    const publishedNav = await live('navigation', 1);
+    await action('cookie-policy', published.version, 'archive').expect(409);
+    await action('navigation', publishedNav.version, 'archive').expect(200);
+    await action('cookie-policy', published.version, 'archive').expect(200);
+    expect((await settings()).body.data['cms.cookie-policy']).toBeUndefined();
+    for (const url of ['//example.org', '/unregistered-page', 'javascript:alert(1)', 'https://', 'https://user:pw@example.org']) {
+      await draft('navigation', publishedNav.version + 1, { items: [{ label: 'Unsafe', url, enabled: true, device: 'all', children: [] }] }).expect(422);
+    }
+    await draft('preferences', 0, { timezone: 'Bad/Zone', pageSize: 20, defaultExpiryDays: null,
+      features: { newsletter: true, websiteAnalytics: true, promotions: true } }).expect(422);
+  });
+
+  it('counts engagement only for live active banners and returns dashboard data under staff access', async () => {
+    const template: BannerCms['items'][number] = { id: 'test-cms-banner', type: 'hiring_alert', title: 'Hiring alert',
+      description: 'Banner test', image: null, mobileImage: null, imageAlt: '', cta: { label: 'Browse', url: '/jobs' },
+      placement: 'home_top', priority: 1, startsAt: null, endsAt: null, active: true, audience: 'everyone', device: 'all', dismissible: true };
+    const send = (id: string, event: string) => request(app).post('/api/v1/analytics/banner').send({ id, event });
+    await draft('banners', 0, { items: [template, { ...template, id: 'future-banner', startsAt: new Date(Date.now() + 86400000).toISOString() }] }).expect(200);
+    await send(template.id, 'impression').expect(204);
+    expect(await CmsBannerMetric.countDocuments()).toBe(0);
+    await live('banners', 1);
+    await send(template.id, 'impression').set('Sec-GPC', '1').expect(204);
+    await send('future-banner', 'impression').expect(204);
+    await send(template.id, 'impression').expect(204);
+    await send(template.id, 'click').expect(204);
+    const overview = await staff().get('/cms/overview').expect(200);
+    expect(overview.body.data.site).toMatchObject({ activeBanners: 1,
+      bannerPerformance: [{ id: template.id, title: template.title, impressions: 1, clicks: 1 }] });
+    expect((await staff(editor).get('/cms/overview').expect(200)).body.data.site).toBeUndefined();
+  });
+
+  it('enforces article reviewer permissions, keeps scheduled content private, and restores revisions', async () => {
+    const original = { title: 'An editorial release test', slug: 'editorial-release-test', authorName: 'Editorial team',
+      content: '# Release heading\n\n**Important** and <script>dangerous</script>.', bodyFormat: 'markdown',
+      category: 'hiring_news', coverAlt: 'Editorial image', officialSourceUrl: 'https://example.org/release' };
+    const row = (await staff(editor).post('/articles', original).expect(201)).body.data;
+    const path = `/articles/${row.id}`;
+    await staff(editor).patch(path, { status: 'review', expectedUpdatedAt: row.updatedAt }).expect(200);
+    await staff(editor).patch(path, { status: 'approved' }).expect(403);
+    await staff().patch(path, { status: 'published' }).expect(409);
+    const approved = (await staff().patch(path, { status: 'approved' }).expect(200)).body.data;
+    const schedule = new Date(Date.now() + 86_400_000).toISOString();
+    await staff().patch(path, { status: 'published', publishAt: schedule, expectedUpdatedAt: approved.updatedAt }).expect(200);
+    await request(app).get(`/api/v1/articles/${original.slug}`).expect(404);
+    expect((await staff().get('/articles?status=scheduled').expect(200)).body.data).toEqual([expect.objectContaining({ slug: original.slug })]);
+    expect((await staff().get('/cms/overview').expect(200)).body.data.articles.scheduled).toBe(1);
+    await staff(editor).patch(path, { content: 'An unauthorized edit of a scheduled article.' }).expect(403);
+    await staff().patch(path, { publishAt: null, expectedUpdatedAt: row.updatedAt }).expect(409);
+    await staff().patch(path, { publishAt: null }).expect(200);
+    const publicPage = (await request(app).get(`/api/v1/articles/${original.slug}`).expect(200)).body.data;
+    expect(publicPage).toMatchObject({ markdown: original.content, authorName: original.authorName, officialSourceUrl: original.officialSourceUrl });
+    const current = (await staff().get(path).expect(200)).body.data;
+    expect(current.revisions).toHaveLength(4);
+    await staff().post(`${path}/revisions/${current.revisions.at(-1).id}/restore`).expect(200);
+    await request(app).get(`/api/v1/articles/${original.slug}`).expect(404);
+  });
+
+  it('checks image metadata and references, replaces bytes at the same URL and deletes unused uploads', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kv1sAAAAASUVORK5CYII=', 'base64');
+    const upload = (name: string) => request(app).post(`/api/v1/admin/media?name=${name}`).set({ Cookie: owner, Origin: origin, 'Content-Type': 'image/png' }).send(png);
+    await upload('pixel.svg').expect(400);
+    const used = (await upload('pixel.png').expect(201)).body.data;
+    expect(used).toMatchObject({ width: 1, height: 1, type: 'image/png' });
+    await staff().patch(`/media/${used.id}`, { title: 'Test thumbnail', alt: 'Pixel', tags: ['Covers'] }).expect(200);
+    expect((await staff().get('/media?tag=covers&q=thumbnail').expect(200)).body.data).toEqual([expect.objectContaining({ id: used.id, title: 'Test thumbnail' })]);
+    await draft('branding', 0, { name: 'JobSetu', tagline: '', description: '', logo: used.path, darkLogo: null, favicon: null,
+      primary: null, secondary: null, contact: '', supportEmail: null, metaTitle: '', metaDescription: '', socialImage: null }).expect(200);
+    const referenced = await staff().get(`/media/${used.id}/references`).expect(200);
+    expect(referenced.body.data).toContainEqual({ type: 'CMS document', label: 'branding' });
+    await staff().delete(`/media/${used.id}`).expect(409);
+    const replacement = await request(app).put(`/api/v1/admin/media/${used.id}?name=replacement.png`).set({ Cookie: owner, Origin: origin, 'Content-Type': 'image/png' }).send(png).expect(200);
+    expect(replacement.body.data.path).toBe(used.path);
+    await request(app).get(used.path).expect(200);
+    const unused = (await upload('unused.png').expect(201)).body.data;
+    await staff().delete(`/media/${unused.id}`).expect(204);
+    await request(app).get(unused.path).expect(404);
+  });
+
+  it('enforces deployment registration, verification and job review policies without changing existing staff access', async () => {
+    const candidate = await signUp(app, 'verification-policy@example.org');
+    const token = lastMailToken('verify_email');
+    const company = await Company.create({ name: 'Review stage company', slug: 'review-stage-company', type: 'private' });
+    const flags = { ALLOW_USER_REGISTRATION: false, ALLOW_EMPLOYER_REGISTRATION: false, REQUIRE_VERIFIED_JOBSEEKER_WORKSPACE: true, REQUIRE_STAFF_JOB_REVIEW: true };
+    const previous = Object.fromEntries(Object.keys(flags).map((key) => [key, env[key as keyof typeof flags]]));
+    Object.assign(env, flags);
+    try {
+      await request(app).post('/api/v1/auth/register').send({ name: 'Registration fixture', email: 'closed@example.org', password: PASSWORD }).expect(403);
+      await request(app).post('/api/v1/auth/employer/register').send({ name: 'Hiring fixture', email: 'closed-employer@example.org', password: PASSWORD,
+        companyName: 'Review stage company' }).expect(403);
+      await request(app).get('/api/v1/me/saved-jobs').set('Cookie', candidate.cookie).expect(403);
+      await request(app).post('/api/v1/auth/verify-email').send({ token }).expect(200);
+      await request(app).get('/api/v1/me/saved-jobs').set('Cookie', candidate.cookie).expect(200);
+      const input = { title: 'Approval policy job', companyId: String(company._id), description: 'A fixture for verifying approval before publication.',
+        applyUrl: 'https://example.org/jobs/policy-fixture', jobType: 'full_time', workMode: 'remote', experienceLevel: 'entry' };
+      await staff().post('/jobs', { ...input, publishNow: true }).expect(409);
+      const created = await staff().post('/jobs', input).expect(201);
+      const path = `/jobs/${created.body.data.id}/status`;
+      await staff().post(path, { action: 'publish' }).expect(409);
+      await staff().post(path, { action: 'submit_for_review' }).expect(200);
+      await staff().post(path, { action: 'approve' }).expect(200);
+      await staff().post(path, { action: 'publish' }).expect(200);
+    } finally {
+      Object.assign(env, previous);
+    }
+  });
+});

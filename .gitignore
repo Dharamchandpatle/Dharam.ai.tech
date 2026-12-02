@@ -13,3 +13,12 @@ Thumbs.db
 .idea/
 *.tsbuildinfo
 .vite/
+
+# Playwright output
+test-results/
+playwright-report/
+
+# MongoDB database archives created by the operator CLI
+/backups/
+*.archive.gz
+*.archive.gz.partial

@@ -1,22 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { JobAdminAction } from '@jobsetu/shared';
+import { APPLY_METHODS, EXPERIENCE_LEVELS, JOB_ADMIN_ACTIONS, JOB_BULK_ACTIONS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, adminJobUpdateSchema, jobBulkPermission, type AdminJobBulkInput, type AdminJobStatusInput, type JobAdminAction } from '@jobsetu/shared';
 import { DownloadIcon, PencilIcon, StarIcon, CopyIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
+import { humanize, MutationFeedback, QueryContent } from '@/components/admin/admin-data';
+import { JobDetailFields, jobDetailFields } from '@/components/admin/job-detail-fields';
 import { ErrorState, EmptyState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input, Select } from '@/components/ui/form-controls';
+import { Input, Select, Textarea } from '@/components/ui/form-controls';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { formatDate } from '@/lib/format';
-import { adminService, downloadCsv, type AdminJobRow } from '@/services/admin.service';
+import { adminService, downloadCsv, type AdminJobDetail, type AdminJobRow } from '@/services/admin.service';
 import { ApiRequestError } from '@/services/api-client';
+import { adminCatalogService } from '@/services/admin-catalog.service';
 
 const STATUS_LABEL: Record<AdminJobRow['status'], string> = {
   draft: 'Draft',
   pending_review: 'Pending review',
+  approved: 'Approved',
+  rejected: 'Rejected',
   published: 'Published',
   expired: 'Expired',
   closed: 'Closed',
@@ -24,6 +29,11 @@ const STATUS_LABEL: Record<AdminJobRow['status'], string> = {
 };
 
 const ACTION_LABEL: Record<JobAdminAction, string> = {
+  submit_for_review: 'Submit for review',
+  approve: 'Approve',
+  reject: 'Reject',
+  schedule: 'Schedule',
+  cancel_schedule: 'Cancel schedule',
   publish: 'Publish',
   unpublish: 'Unpublish',
   expire: 'Expire',
@@ -31,33 +41,7 @@ const ACTION_LABEL: Record<JobAdminAction, string> = {
   archive: 'Archive',
   restore: 'Restore to draft',
 };
-
-/** Which actions each status allows, and the permission each action needs. Mirrors the API's transition table. */
-const ALLOWED: Record<AdminJobRow['status'], { action: JobAdminAction; permission: string }[]> = {
-  draft: [
-    { action: 'publish', permission: 'job:publish' },
-    { action: 'archive', permission: 'job:delete' },
-  ],
-  pending_review: [
-    { action: 'publish', permission: 'job:publish' },
-    { action: 'archive', permission: 'job:delete' },
-  ],
-  published: [
-    { action: 'unpublish', permission: 'job:update' },
-    { action: 'expire', permission: 'job:update' },
-    { action: 'close', permission: 'job:update' },
-    { action: 'archive', permission: 'job:delete' },
-  ],
-  expired: [
-    { action: 'publish', permission: 'job:publish' },
-    { action: 'archive', permission: 'job:delete' },
-  ],
-  closed: [
-    { action: 'publish', permission: 'job:publish' },
-    { action: 'archive', permission: 'job:delete' },
-  ],
-  archived: [{ action: 'restore', permission: 'job:update' }],
-};
+const BULK_LABEL = { ...ACTION_LABEL, assign_category: 'Assign category', update_deadline: 'Update application deadline' };
 
 const SORTS = [
   { value: 'updated', label: 'Recently updated' },
@@ -75,10 +59,31 @@ export default function AdminJobsPage() {
   const { can } = useAdminPerms();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
-  const [bulkAction, setBulkAction] = useState<JobAdminAction | ''>('');
+  const [bulkAction, setBulkAction] = useState<AdminJobBulkInput['action'] | ''>('');
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<AdminJobRow | null>(null);
+  const [preview, setPreview] = useState<AdminJobRow | null>(null);
+  const [decision, setDecision] = useState<{ job: AdminJobRow; action: 'reject' | 'schedule' | 'archive' } | null>(null);
+  const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkDeadline, setBulkDeadline] = useState('');
+  const [clearDeadline, setClearDeadline] = useState(false);
+  const [visible, setVisible] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('jobsetu-admin-job-columns') ?? '{}') as Record<string, boolean>;
+      return { views: stored.views !== false, clicks: stored.clicks !== false };
+    } catch {
+      return { views: true, clicks: true };
+    }
+  });
+  const [savedFilter, setSavedFilter] = useState(() => {
+    try { return localStorage.getItem('jobsetu-admin-job-filter') ?? ''; } catch { return ''; }
+  });
+  const categories = useQuery({
+    queryKey: ['admin', 'bulk-job-categories'],
+    queryFn: () => adminCatalogService.list('categories', { page: 1, limit: 100 }),
+    enabled: can('category:read') && bulkAction === 'assign_category',
+  });
 
   const page = Number(params.get('page') ?? 1) || 1;
   const filters = {
@@ -86,6 +91,7 @@ export default function AdminJobsPage() {
     status: params.get('status') ?? '',
     company: params.get('company') ?? '',
     featured: params.get('featured') ?? '',
+    queue: params.get('queue') ?? '',
     source: params.get('source') ?? '',
     sort: params.get('sort') ?? 'updated',
     dir: params.get('dir') ?? 'desc',
@@ -115,19 +121,26 @@ export default function AdminJobsPage() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] });
     void qc.invalidateQueries({ queryKey: ['admin', 'overview'] });
+    void qc.invalidateQueries({ queryKey: ['admin', 'job'] });
+    void qc.invalidateQueries({ queryKey: ['admin', 'job-history'] });
   };
 
   const single = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: JobAdminAction }) => adminService.jobAction(id, action),
-    onSuccess: (job) => {
-      setNotice(`“${job.title}” is now ${STATUS_LABEL[job.status].toLowerCase()}.`);
+    mutationFn: ({ id, ...body }: { id: string } & AdminJobStatusInput) => adminService.jobAction(id, body),
+    onSuccess: (job, request) => {
+      setDecision(null);
+      setNotice(request.action === 'schedule' ? `“${job.title}” was scheduled.` : `“${job.title}” is now ${STATUS_LABEL[job.status].toLowerCase()}.`);
       refresh();
     },
     onError: (err) => setNotice(err instanceof ApiRequestError ? err.message : 'That change could not be saved.'),
   });
 
   const bulk = useMutation({
-    mutationFn: () => adminService.bulkJobs(selected, bulkAction as JobAdminAction),
+    mutationFn: (action: AdminJobBulkInput['action']) => adminService.bulkJobs({
+      ids: selected, action,
+      ...(action === 'assign_category' && { categoryId: bulkCategory === 'none' ? null : bulkCategory }),
+      ...(action === 'update_deadline' && { lastDateToApply: clearDeadline ? null : `${bulkDeadline}T00:00:00+05:30` }),
+    }),
     onSuccess: (res) => {
       setConfirming(false);
       setSelected([]);
@@ -145,6 +158,11 @@ export default function AdminJobsPage() {
     mutationFn: ({ id, featured }: { id: string; featured: boolean }) => adminService.setFeatured(id, featured),
     onSuccess: () => refresh(),
   });
+  const verify = useMutation({
+    mutationFn: (job: AdminJobRow) => adminService.verifyJob(job.id, !job.verified),
+    onSuccess: () => { setNotice('Verification saved.'); refresh(); },
+    onError: (error) => setNotice(error.message),
+  });
 
   const duplicate = useMutation({
     mutationFn: (id: string) => adminService.duplicateJob(id),
@@ -157,7 +175,17 @@ export default function AdminJobsPage() {
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const rows = list.data?.items ?? [];
   const pagination = list.data?.pagination;
-  const bulkOptions = (Object.keys(ACTION_LABEL) as JobAdminAction[]).filter((a) => can(bulkPermission(a)));
+  const bulkOptions = JOB_BULK_ACTIONS.filter((action) => can(jobBulkPermission(action)) && (action !== 'assign_category' || can('category:read')));
+  const bulkReady = bulkAction === 'assign_category' ? Boolean(bulkCategory) : bulkAction === 'update_deadline' ? clearDeadline || Boolean(bulkDeadline) : Boolean(bulkAction);
+  const changeColumn = (column: keyof typeof visible, checked: boolean) => {
+    const next = { ...visible, [column]: checked };
+    setVisible(next);
+    try { localStorage.setItem('jobsetu-admin-job-columns', JSON.stringify(next)); } catch { /* Preferences remain available on this page. */ }
+  };
+  const rememberFilters = (value: string) => {
+    setSavedFilter(value);
+    try { localStorage.setItem('jobsetu-admin-job-filter', value); } catch { /* Keep the view for this page load. */ }
+  };
 
   const onExport = () => downloadCsv('/api/v1/admin/jobs/export.csv', query, `jobsetu-jobs-${new Date().toISOString().slice(0, 10)}.csv`).catch((err: Error) => setNotice(err.message));
 
@@ -223,6 +251,25 @@ export default function AdminJobsPage() {
           )}
         </CardContent>
       </Card>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => {
+          const view = new URLSearchParams(params);
+          view.delete('page');
+          rememberFilters(view.toString());
+          setNotice('Job filters saved in this browser.');
+        }} disabled={[...params.keys()].every((key) => key === 'page')}>Save filters</Button>
+        {savedFilter && <>
+          <Button size="sm" variant="outline" onClick={() => { setSelected([]); setParams(savedFilter); }}>Load saved filters</Button>
+          <Button size="sm" variant="ghost" onClick={() => { rememberFilters(''); setNotice('Saved filters cleared.'); }}>Clear saved filters</Button>
+        </>}
+        <details className="rounded-md border border-border px-3 py-1.5 text-sm">
+          <summary className="cursor-pointer">Columns</summary>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={visible.views} onChange={(event) => changeColumn('views', event.target.checked)} />Views</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={visible.clicks} onChange={(event) => changeColumn('clicks', event.target.checked)} />Apply clicks</label>
+          </div>
+        </details>
+      </div>
 
       {notice && (
         <p role="status" className="mb-4 rounded-md border border-border bg-card px-4 py-2.5 text-sm">
@@ -231,26 +278,52 @@ export default function AdminJobsPage() {
       )}
 
       {editing && <EditJobPanel job={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); setNotice('Changes saved.'); }} />}
+      {preview && <JobPreview key={preview.id} job={preview} onClose={() => setPreview(null)} />}
+      {decision && <Card className="mb-4 border-primary/40 p-4">
+        <form className="space-y-3" onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const reason = String(fields.get('reason') ?? '').trim();
+          const time = String(fields.get('time') ?? '');
+          single.mutate({ id: decision.job.id, action: decision.action, ...(reason && { reason }), ...(time && { publishAt: `${time}:00+05:30` }) });
+        }}>
+          <h2 className="font-semibold">{ACTION_LABEL[decision.action]} “{decision.job.title}”</h2>
+          {decision.action === 'reject' && <label className="grid gap-1 text-sm">Reason for rejection<Textarea name="reason" required minLength={5} maxLength={500} /></label>}
+          {decision.action === 'schedule' && <label className="grid gap-1 text-sm">Publishing date and time (IST)<Input name="time" type="datetime-local" required /></label>}
+          {decision.action === 'archive' && <p className="text-sm text-muted-foreground">Archiving removes the listing from public discovery. It can be restored as a draft.</p>}
+          <Button size="sm" disabled={single.isPending}>Confirm {ACTION_LABEL[decision.action].toLowerCase()}</Button>{' '}
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDecision(null)}>Cancel</Button>
+        </form>
+      </Card>}
 
-      {can('job:update') && selected.length > 0 && bulkOptions.length > 0 && (
+      {selected.length > 0 && bulkOptions.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
           <span className="font-medium">{selected.length} selected</span>
           <label htmlFor="bulk" className="sr-only">Bulk action</label>
-          <Select id="bulk" className="w-auto" value={bulkAction} onChange={(e) => { setBulkAction(e.target.value as JobAdminAction | ''); setConfirming(false); }}>
+          <Select id="bulk" className="w-auto" value={bulkAction} onChange={(e) => { setBulkAction(e.target.value as AdminJobBulkInput['action'] | ''); setConfirming(false); }}>
             <option value="">Choose an action</option>
             {bulkOptions.map((a) => (
-              <option key={a} value={a}>{ACTION_LABEL[a]}</option>
+              <option key={a} value={a}>{BULK_LABEL[a]}</option>
             ))}
           </Select>
+          {bulkAction === 'assign_category' && <Select aria-label="Assign category" className="w-auto" value={bulkCategory} disabled={confirming} onChange={(event) => setBulkCategory(event.target.value)}>
+            <option value="">Choose category</option><option value="none">Clear category</option>
+            {categories.data?.items.filter((category) => category.isActive !== false).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </Select>}
+          {bulkAction === 'update_deadline' && <>
+            <Input aria-label="Bulk application deadline (IST)" type="date" className="w-auto" value={bulkDeadline} disabled={confirming || clearDeadline} onChange={(event) => setBulkDeadline(event.target.value)} />
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={clearDeadline} disabled={confirming} onChange={(event) => setClearDeadline(event.target.checked)} />Clear deadline</label>
+          </>}
+          {categories.isError && bulkAction === 'assign_category' && <MutationFeedback error={categories.error} />}
           {bulkAction && !confirming && (
-            <Button size="sm" onClick={() => setConfirming(true)}>Review</Button>
+            <Button size="sm" disabled={!bulkReady} onClick={() => setConfirming(true)}>Review</Button>
           )}
           {bulkAction && confirming && (
             <>
               <span className="text-muted-foreground">
-                {ACTION_LABEL[bulkAction]} {selected.length} job{selected.length === 1 ? '' : 's'}? Jobs that cannot take this change are reported, not skipped silently.
+                {BULK_LABEL[bulkAction]} · {selected.length} job{selected.length === 1 ? '' : 's'}
               </span>
-              <Button size="sm" variant="outline" className="border-destructive/50 text-destructive" onClick={() => bulk.mutate()} disabled={bulk.isPending}>
+              <Button size="sm" variant="outline" className="border-destructive/50 text-destructive" onClick={() => bulk.mutate(bulkAction)} disabled={bulk.isPending}>
                 {bulk.isPending ? 'Applying…' : 'Confirm'}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
@@ -264,7 +337,7 @@ export default function AdminJobsPage() {
       {list.data && rows.length === 0 && <EmptyState title="No jobs match these filters" description="Clear a filter to see more listings." />}
 
       {rows.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-border">
+        <div className="relative overflow-x-auto rounded-xl border border-border">
           <table className="w-full min-w-[60rem] text-sm">
             <caption className="sr-only">Jobs matching the filters, with status and actions</caption>
             <thead className="bg-secondary/50 text-left text-xs uppercase tracking-wider text-muted-foreground">
@@ -281,8 +354,8 @@ export default function AdminJobsPage() {
                 <th scope="col" className="px-3 py-2.5 font-medium">Job</th>
                 <th scope="col" className="px-3 py-2.5 font-medium">Status</th>
                 <th scope="col" className="px-3 py-2.5 font-medium">Last date</th>
-                <th scope="col" className="px-3 py-2.5 text-right font-medium">Views</th>
-                <th scope="col" className="px-3 py-2.5 text-right font-medium">Apply clicks</th>
+                {visible.views && <th scope="col" className="px-3 py-2.5 text-right font-medium">Views</th>}
+                {visible.clicks && <th scope="col" className="px-3 py-2.5 text-right font-medium">Apply clicks</th>}
                 <th scope="col" className="px-3 py-2.5 font-medium"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -294,35 +367,46 @@ export default function AdminJobsPage() {
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <a href={`/jobs/${r.slug}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline underline-offset-4" aria-label={`${r.title} (preview, opens in a new tab)`}>
+                      {['published', 'closed', 'expired'].includes(r.status) ? <a href={`/jobs/${r.slug}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline underline-offset-4" aria-label={`${r.title} (public listing, opens in a new tab)`}>
                         {r.title}
-                      </a>
+                      </a> : <span className="font-medium">{r.title}</span>}
                       {r.isFeatured && <Badge variant="accent">Featured</Badge>}
+                      {r.verified && <Badge variant="outline">Verified</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground">{r.companyName} · {r.source}</p>
                   </td>
-                  <td className="px-3 py-3"><Badge variant="outline">{STATUS_LABEL[r.status]}</Badge></td>
+                  <td className="px-3 py-3"><Badge variant="outline">{r.publishAt ? 'Scheduled' : STATUS_LABEL[r.status]}</Badge>
+                    {r.publishAt && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.publishAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST</p>}
+                  </td>
                   <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{r.lastDateToApply ? formatDate(r.lastDateToApply) : 'Not stated'}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.views.toLocaleString('en-IN')}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.applyClicks.toLocaleString('en-IN')}</td>
+                  {visible.views && <td className="px-3 py-3 text-right tabular-nums">{r.views.toLocaleString('en-IN')}</td>}
+                  {visible.clicks && <td className="px-3 py-3 text-right tabular-nums">{r.applyClicks.toLocaleString('en-IN')}</td>}
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap justify-end gap-1.5">
+                      <Button size="sm" variant="ghost" onClick={() => setPreview(r)}>Preview</Button>
                       {can('job:update') && (
                         <Button variant="ghost" size="sm" onClick={() => setEditing(r)} aria-label={`Edit ${r.title}`}>
                           <PencilIcon /> Edit
                         </Button>
                       )}
-                      {ALLOWED[r.status].filter((a) => can(a.permission)).map((a) => (
+                      {JOB_ADMIN_ACTIONS.filter((action) => JOB_TRANSITIONS[action].from.includes(r.status) && can(JOB_TRANSITIONS[action].permission) && (action !== 'cancel_schedule' || r.publishAt)).map((action) => (
                         <Button
-                          key={a.action}
-                          variant={a.action === 'archive' ? 'ghost' : 'outline'}
+                          key={action}
+                          variant={action === 'archive' ? 'ghost' : 'outline'}
                           size="sm"
                           disabled={single.isPending}
-                          onClick={() => single.mutate({ id: r.id, action: a.action })}
+                          onClick={() => {
+                            if (action === 'reject' || action === 'schedule' || action === 'archive') {
+                              setDecision({ job: r, action });
+                              return;
+                            }
+                            single.mutate({ id: r.id, action });
+                          }}
                         >
-                          {ACTION_LABEL[a.action]}
+                          {action === 'schedule' && r.publishAt ? 'Reschedule' : ACTION_LABEL[action]}
                         </Button>
                       ))}
+                      {can('job:publish') && <Button size="sm" variant="ghost" disabled={verify.isPending} onClick={() => verify.mutate(r)}>{r.verified ? 'Unverify' : 'Verify'}</Button>}
                       {can('job:update') && (
                         <Button variant="ghost" size="sm" aria-pressed={r.isFeatured} onClick={() => feature.mutate({ id: r.id, featured: !r.isFeatured })} aria-label={r.isFeatured ? `Unfeature ${r.title}` : `Feature ${r.title}`}>
                           <StarIcon className={r.isFeatured ? 'fill-current' : undefined} /> {r.isFeatured ? 'Unfeature' : 'Feature'}
@@ -354,54 +438,67 @@ export default function AdminJobsPage() {
 }
 
 /** Bulk actions need the same permission as their single-job counterparts. */
-function bulkPermission(action: JobAdminAction): string {
-  if (action === 'publish') return 'job:publish';
-  if (action === 'archive') return 'job:delete';
-  return 'job:update';
+function JobPreview({ job, onClose }: { job: AdminJobRow; onClose: () => void }) {
+  const detail = useQuery({ queryKey: ['admin', 'job', job.id], queryFn: () => adminService.job(job.id) });
+  const history = useQuery({ queryKey: ['admin', 'job-history', job.id], queryFn: () => adminService.jobHistory(job.id) });
+  return <Card className="mb-4 space-y-4 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Preview · {job.title}</h2><Button variant="ghost" size="sm" onClick={onClose}>Close preview</Button></div>
+    <QueryContent query={detail}>{detail.data && <p className="whitespace-pre-wrap text-sm">{detail.data.description}</p>}</QueryContent>
+    <h3 className="font-medium">Job activity</h3>
+    <QueryContent query={history}>
+      {history.data?.length ? <ul className="space-y-1 text-sm">{history.data.map((entry) => <li key={entry.id}>{entry.action} · {new Date(entry.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</li>)}</ul> :
+        <p className="text-sm text-muted-foreground">No activity recorded.</p>}
+    </QueryContent>
+  </Card>;
 }
 
 function EditJobPanel({ job, onClose, onSaved }: { job: AdminJobRow; onClose: () => void; onSaved: () => void }) {
-  const [title, setTitle] = useState(job.title);
-  const [deadline, setDeadline] = useState(job.lastDateToApply ? job.lastDateToApply.slice(0, 10) : '');
-  const [applyUrl, setApplyUrl] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const detail = useQuery({ queryKey: ['admin', 'job', job.id], queryFn: () => adminService.job(job.id) });
+  return <Card className="mb-4 min-w-0 border-primary/40 p-4">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-semibold">Edit “{job.title}”</h2>
+      <Button variant="ghost" size="sm" onClick={onClose}>Close editor</Button>
+    </div>
+    <QueryContent query={detail}>{detail.data && <EditJobForm key={detail.data.id} job={detail.data} onSaved={onSaved} />}</QueryContent>
+  </Card>;
+}
+
+function EditJobForm({ job, onSaved }: { job: AdminJobDetail; onSaved: () => void }) {
+  const dateInIndia = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+  const deadline = job.lastDateToApply ? dateInIndia.format(new Date(job.lastDateToApply)) : '';
   const save = useMutation({
-    mutationFn: () =>
-      adminService.updateJob(job.id, {
-        title,
-        lastDateToApply: deadline ? new Date(`${deadline}T23:59:59+05:30`).toISOString() : null,
-        ...(applyUrl.trim() ? { applyUrl: applyUrl.trim() } : {}),
-      }),
+    mutationFn: (data: FormData) => {
+      const text = (name: string) => String(data.get(name) ?? '').trim();
+      const day = text('deadline');
+      const parsed = adminJobUpdateSchema.safeParse({
+        ...jobDetailFields(data), title: text('title'), description: text('description'),
+        jobType: text('jobType'), workMode: text('workMode'), experienceLevel: text('experienceLevel'), sector: text('sector'),
+        applyMethod: text('applyMethod'), applyUrl: text('applyUrl') || null, applyEmail: text('applyEmail') || null,
+        lastDateToApply: day === deadline ? job.lastDateToApply : day ? `${day}T00:00:00+05:30` : null,
+        isUrgent: data.has('urgent'),
+      });
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message);
+      return adminService.updateJob(job.id, parsed.data);
+    },
     onSuccess: onSaved,
-    onError: (err) => setError(err instanceof ApiRequestError ? err.message : 'The changes could not be saved.'),
   });
-  return (
-    <Card className="mb-4 border-primary/40">
-      <CardContent className="space-y-3 p-4">
-        <h2 className="font-semibold">Edit “{job.title}”</h2>
-        <p className="text-xs text-muted-foreground">Status changes use the buttons on each row. This form changes details only.</p>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label htmlFor="edit-title" className="mb-1 block text-xs font-medium text-muted-foreground">Title</label>
-            <Input id="edit-title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="edit-deadline" className="mb-1 block text-xs font-medium text-muted-foreground">Last date to apply (IST)</label>
-            <Input id="edit-deadline" type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="edit-url" className="mb-1 block text-xs font-medium text-muted-foreground">New apply link (optional)</label>
-            <Input id="edit-url" type="url" placeholder="https://" value={applyUrl} onChange={(e) => setApplyUrl(e.target.value)} />
-          </div>
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || title.trim().length < 3}>
-            {save.isPending ? 'Saving…' : 'Save changes'}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <form className="min-w-0 space-y-4" onSubmit={(event) => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)); }}>
+    <label className="grid gap-1 text-sm">Title<Input name="title" minLength={3} maxLength={150} required defaultValue={job.title} /></label>
+    <label className="grid gap-1 text-sm">Description<Textarea name="description" rows={6} minLength={20} maxLength={20000} required defaultValue={job.description} /></label>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {([
+        ['jobType', 'Employment type', JOB_TYPES], ['workMode', 'Work mode', WORK_MODES],
+        ['experienceLevel', 'Experience level', EXPERIENCE_LEVELS], ['sector', 'Sector', JOB_SECTORS], ['applyMethod', 'Application method', APPLY_METHODS],
+      ] as const).map(([name, label, options]) => <label className="grid gap-1 text-sm" key={name}>{label}<Select name={name} defaultValue={job[name]}>
+        {options.map((option) => <option key={option} value={option}>{humanize(option)}</option>)}
+      </Select></label>)}
+      <label className="grid gap-1 text-sm">Last date to apply (IST)<Input name="deadline" type="date" defaultValue={deadline} /></label>
+      <label className="grid gap-1 text-sm">Application link<Input name="applyUrl" type="url" defaultValue={job.applyUrl ?? ''} /></label>
+      <label className="grid gap-1 text-sm">Application email<Input name="applyEmail" type="email" defaultValue={job.applyEmail ?? ''} /></label>
+    </div>
+    <label className="flex items-center gap-2 text-sm"><input name="urgent" type="checkbox" defaultChecked={job.isUrgent} />Urgent listing</label>
+    <JobDetailFields detail={job} />
+    <MutationFeedback error={save.error} />
+    <Button size="sm" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</Button>
+  </form>;
 }

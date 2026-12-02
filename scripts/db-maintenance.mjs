@@ -11,7 +11,8 @@
  * Runs the tool directly with argument arrays, never through a shell.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, existsSync, statSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -62,10 +63,16 @@ async function backup() {
     return;
   }
   mkdirSync(dir, { recursive: true });
-  await run('mongodump', toolArgs);
-  const size = statSync(file).size;
-  if (size === 0) fail('The backup file is empty. Treat this backup as failed.');
-  console.log(`✔ backup written (${(size / 1024).toFixed(1)} KiB). Keep a copy outside this machine.`);
+  const partial = join(dir, `.${randomUUID()}.archive.gz.partial`);
+  try {
+    await run('mongodump', ['--uri', uri, `--archive=${partial}`, '--gzip']);
+    const size = statSync(partial).size;
+    if (size === 0) throw new Error('The backup file is empty. Treat this backup as failed.');
+    renameSync(partial, file);
+    console.log(`✔ backup written (${(size / 1024).toFixed(1)} KiB). Keep a copy outside this machine.`);
+  } finally {
+    rmSync(partial, { force: true });
+  }
 }
 
 async function restore() {

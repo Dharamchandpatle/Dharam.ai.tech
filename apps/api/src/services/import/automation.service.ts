@@ -23,7 +23,7 @@ export const LINK_FAILURES_BEFORE_BROKEN = 2;
 export async function publishScheduled(now = new Date()): Promise<number> {
   const res = await Job.updateMany(
     {
-      status: 'draft',
+      status: { $in: ['draft', 'approved'] },
       publishAt: { $ne: null, $lte: now },
       $or: [{ lastDateToApply: null }, { lastDateToApply: { $gte: startOfTodayIST(now) } }],
     },

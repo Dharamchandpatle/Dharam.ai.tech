@@ -135,6 +135,8 @@ describe('delivery, failures and retries', () => {
     const again = await NotificationDelivery.findById(row!._id).lean<{ status: string; attempts: number }>();
     expect(again!.status).toBe('queued');
     expect(again!.attempts).toBe(0);
+    await processQueue(new Date(Date.now() + 60_000));
+    expect((await NotificationDelivery.findById(row!._id).select('status').lean())?.status).toBe('sent');
     await request(app).post(`/api/v1/admin/notifications/deliveries/${row!._id}/retry`).set('Origin', WEB).set('Cookie', staffCookie).expect(200).catch(() => undefined);
     const sentRow = await NotificationDelivery.findOne({ status: 'sent' }).select('_id').lean<{ _id: Types.ObjectId }>();
     await request(app).post(`/api/v1/admin/notifications/deliveries/${sentRow!._id}/retry`).set('Origin', WEB).set('Cookie', staffCookie).expect(409);

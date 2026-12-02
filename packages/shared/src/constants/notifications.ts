@@ -10,6 +10,7 @@ export const NOTIFICATION_CATEGORIES = [
   'account_security',
   'announcements',
   'marketing',
+  'newsletter',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -17,7 +18,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export const TRANSACTIONAL_CATEGORIES: readonly NotificationCategory[] = ['account_security', 'submission_updates'];
 
 /** Categories a person may switch off from the email footer or the settings page. Marketing is off until consented. */
-export const OPTIONAL_CATEGORIES: readonly NotificationCategory[] = ['job_alerts', 'deadline_reminders', 'application_reminders', 'announcements', 'marketing'];
+export const OPTIONAL_CATEGORIES: readonly NotificationCategory[] = ['job_alerts', 'deadline_reminders', 'application_reminders', 'announcements', 'marketing', 'newsletter'];
 
 export const DELIVERY_CHANNELS = ['email', 'in_app', 'push'] as const;
 export type DeliveryChannel = (typeof DELIVERY_CHANNELS)[number];

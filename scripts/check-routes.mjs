@@ -9,7 +9,7 @@
  *   - apps/web/src/app/router.tsx   registered route paths (the router is the only place routes are declared)
  *   - apps/web/src/lib/routes.ts    named URL constants and builders
  *
- * Links are read from `to=`, `href=`, and `to:` object properties in apps/web/src. Template literals are
+ * Links are read from `to=`, `href=`, `to:` object properties, and admin navigation entries in apps/web/src. Template literals are
  * checked with each `${...}` replaced by a sample segment. Dynamic values that are whole identifiers
  * (e.g. `to={ROUTES.jobs}`) are checked through the ROUTES table itself.
  *
@@ -89,6 +89,7 @@ const LINK_PATTERNS = [
   /\bto:\s*`(\/[^`]*)`/g,
   /\bhref=\{`(\/[^`]*)`\}/g,
   /\bto=\{'(\/[^']*)'\}/g,
+  /\blink\('[^']+',\s*'(\/admin[^']*)',/g,
 ];
 
 const links = [];
@@ -128,7 +129,7 @@ for (const link of links) {
 
 if (markdown) {
   const rows = routes.map((r) => {
-    const access = r.startsWith('/dashboard') || r === '/account' ? 'Signed in' : 'Public';
+    const access = r.startsWith('/admin') && r !== '/admin/login' ? 'Staff' : r.startsWith('/dashboard') || r === '/account' ? 'Signed in' : 'Public';
     return `| \`${r}\` | ${access} |`;
   });
   process.stdout.write(

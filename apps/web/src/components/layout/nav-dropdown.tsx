@@ -14,12 +14,14 @@ export function NavDropdown({
   children,
   align = 'left',
   className,
+  compact = false,
 }: {
   label: string;
   active: boolean;
   children: ReactNode;
   align?: 'left' | 'right';
   className?: string;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -82,11 +84,11 @@ export function NavDropdown({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onTriggerKey}
         className={cn(
-          'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-sm font-medium outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40',
+          'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40',
           active || open ? 'bg-primary-soft text-primary' : 'text-muted-foreground',
         )}
       >
-        {label}
+        {compact ? <span className="max-w-28 truncate">{label}</span> : label}
         <ChevronDownIcon className={cn('size-4 transition-transform duration-200', open && 'rotate-180')} aria-hidden />
       </button>
       {open && (
@@ -99,7 +101,8 @@ export function NavDropdown({
             if ((e.target as HTMLElement).closest('a')) setOpen(false);
           }}
           className={cn(
-            'absolute top-full z-50 mt-2 w-[min(42rem,calc(100vw-2rem))] animate-fade-up rounded-xl border border-border bg-popover p-4 shadow-pop',
+            'absolute top-full z-50 mt-2 animate-fade-up rounded-xl border border-border bg-popover p-4 shadow-pop',
+            compact ? 'w-64 max-w-[calc(100vw-2rem)]' : 'w-[min(42rem,calc(100vw-2rem))]',
             align === 'right' ? 'right-0' : 'left-0',
           )}
         >

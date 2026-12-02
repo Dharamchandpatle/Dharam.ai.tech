@@ -1,6 +1,7 @@
 import { JOB_SORTS, type JobEventSource, type JobFacets, type JobListQuery, type JobSort } from '@jobsetu/shared';
 import { SlidersHorizontalIcon } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router';
 import { ErrorState } from '@/components/common/states';
 import { SectionErrorBoundary } from '@/components/common/error-boundary';
 import { ListingSkeleton } from '@/components/common/skeletons';
@@ -18,6 +19,7 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useJobFilters, type FilterPreset } from '@/hooks/use-job-filters';
 import { useCategories, useJobs, useLocations, useSkills } from '@/hooks/use-jobs';
+import { useWebsitePreferences } from '@/hooks/use-site-settings';
 import { buildFilterChips, humanize, type LabelOf, type NamedKind } from '@/lib/filter-chips';
 import { formatCount } from '@/lib/format';
 
@@ -85,8 +87,11 @@ export interface JobsPageProps {
  */
 export default function JobsPage({ preset, defaultSort, title, description, breadcrumbs }: JobsPageProps = {}) {
   const { filters, urlFilters, update, clear, toggle, activeCount, lockedKeys } = useJobFilters(preset ?? {});
+  const [searchParams] = useSearchParams();
+  const prefs = useWebsitePreferences();
   const sort = filters.sort ?? defaultSort;
-  const { data, isPending, isError, error, refetch, isPlaceholderData } = useJobs({ ...filters, sort });
+  const limit = !searchParams.has('limit') && prefs ? prefs.pageSize : filters.limit;
+  const { data, isPending, isError, error, refetch, isPlaceholderData } = useJobs({ ...filters, limit, sort });
   const derivedHeading = useHeading(filters);
   const heading = title ?? derivedHeading;
   useDocumentTitle(heading, description ?? `${heading}: open roles across India, with salary, experience and deadline details.`);

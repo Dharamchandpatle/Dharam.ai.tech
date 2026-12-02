@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { BRAND } from '@jobsetu/shared';
-
-const DEFAULT_DESCRIPTION = BRAND.description;
+import { BRAND, brandingCmsSchema } from '@jobsetu/shared';
+import { useSiteSettings } from './use-site-settings';
 
 function setMetaDescription(content: string) {
   let tag = document.querySelector<HTMLMetaElement>('meta[name="description"]');
@@ -18,11 +17,16 @@ function setMetaDescription(content: string) {
  * history entries and shared previews describe the page the user is actually on.
  */
 export function useDocumentTitle(title?: string, description?: string) {
+  const brand = brandingCmsSchema.safeParse(useSiteSettings().data?.['cms.branding']).data;
+  const name = brand?.name || BRAND.name;
+  const tagline = brand?.tagline || BRAND.tagline;
+  const defaultTitle = brand?.metaTitle || `${name} — ${tagline}`;
+  const defaultDescription = brand?.metaDescription || brand?.description || BRAND.description;
   useEffect(() => {
-    document.title = title ? `${title} | ${BRAND.name}` : `${BRAND.name} — ${BRAND.tagline}`;
-  }, [title]);
+    document.title = title ? `${title} | ${name}` : defaultTitle;
+  }, [title, name, defaultTitle]);
 
   useEffect(() => {
-    setMetaDescription(description ?? DEFAULT_DESCRIPTION);
-  }, [description]);
+    setMetaDescription(description ?? defaultDescription);
+  }, [description, defaultDescription]);
 }

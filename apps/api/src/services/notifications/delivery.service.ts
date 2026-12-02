@@ -67,7 +67,7 @@ export function categoryAllowed(user: Prefs, category: NotificationCategory): { 
   if ((TRANSACTIONAL_CATEGORIES as readonly string[]).includes(category)) return { allowed: true };
   if (category === 'marketing' && !user.consent?.marketingEmails) return { allowed: false, reason: 'no_consent' };
   const setting = user.notificationSettings?.categories?.[category];
-  const fallback = category !== 'marketing';
+  const fallback = category !== 'marketing' && category !== 'newsletter';
   if ((setting ?? fallback) === false) return { allowed: false, reason: 'unsubscribed' };
   const legacy = user.notificationPreferences?.email;
   if (category === 'job_alerts' && legacy?.jobAlerts === false) return { allowed: false, reason: 'category_disabled' };
@@ -207,6 +207,13 @@ export async function processQueue(now = new Date(), limit = 200, deliver: (m: M
       result.suppressed++;
       continue;
     }
+    if (row.category === 'newsletter' && (!person.emailVerifiedAt || !categoryAllowed(person, 'newsletter').allowed)) {
+      await NotificationDelivery.updateOne({ _id: row._id }, { $set: {
+        status: 'suppressed', suppressedReason: person.emailVerifiedAt ? 'unsubscribed' : 'email_not_verified', message: null,
+      } });
+      result.suppressed++;
+      continue;
+    }
     // The address is read here, at send time, and handed straight to the provider.
     const outcome = await deliver({ to: person.email, subject: row.message.subject, html: row.message.html, text: row.message.text, tag: row.category });
     const attempts = row.attempts + 1;
@@ -216,7 +223,7 @@ export async function processQueue(now = new Date(), limit = 200, deliver: (m: M
       continue;
     }
     if (attempts >= MAX_ATTEMPTS) {
-      await NotificationDelivery.updateOne({ _id: row._id }, { $set: { status: 'failed', attempts, lastError: outcome.error, providerName: outcome.provider, message: null } });
+      await NotificationDelivery.updateOne({ _id: row._id }, { $set: { status: 'failed', attempts, lastError: outcome.error, providerName: outcome.provider } });
       result.failed++;
       logger.warn({ delivery: String(row._id), attempts }, 'Notification failed after the final retry');
       continue;

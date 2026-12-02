@@ -1,7 +1,9 @@
-import type { SettingUpdateInput } from '@jobsetu/shared';
+import { SITE_CONTENT_SETTINGS, type SettingUpdateInput } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
+import { z } from 'zod';
 import { SystemSetting } from '../models';
 import { ApiError } from '../utils/api-error';
+import { invalidateMaintenanceMode } from '../middleware/maintenance';
 import { recordAudit } from './audit.service';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
 
@@ -43,13 +45,23 @@ const toDto = (s: SettingRow) => ({
 export const adminSettingsService = {
   async list() {
     const rows = await SystemSetting.find({}).sort({ group: 1, key: 1 }).lean<SettingRow[]>();
-    return rows.map(toDto);
+    const keys = new Set(rows.map((r) => r.key));
+    return [...rows.map(toDto), ...SITE_CONTENT_SETTINGS.filter((s) => !keys.has(s.key)).map((s) => ({
+      key: s.key, value: s.value, valueType: s.valueType, group: 'content', description: s.description, isPublic: true, updatedAt: null,
+    }))];
   },
 
   async update(key: string, input: SettingUpdateInput, actor: StaffActor, context?: RequestContextLite) {
-    const doc = await SystemSetting.findOne({ key });
+    const definition = SITE_CONTENT_SETTINGS.find((setting) => setting.key === key);
+    const publicLink = z.union([z.literal(''), z.string().url().refine((link) => /^https:\/\//i.test(link), 'Use an HTTPS URL.')]);
+    const value = definition ? definition.schema.parse(input.value) : key.startsWith('community.') ? publicLink.parse(input.value) : input.value;
+    let doc = await SystemSetting.findOne({ key });
+    if (!doc && definition) {
+      doc = await SystemSetting.findOneAndUpdate({ key }, { $setOnInsert: {
+        key, value: definition.value, valueType: definition.valueType, group: 'content', description: definition.description, isPublic: true,
+      } }, { upsert: true, new: true });
+    }
     if (!doc) throw ApiError.notFound('Setting');
-    const value = input.value;
     if (!valueMatchesType(doc.valueType as SettingRow['valueType'], value)) {
       throw ApiError.badRequest(`This setting takes a ${doc.valueType} value.`);
     }
@@ -57,6 +69,7 @@ export const adminSettingsService = {
     doc.value = value;
     doc.updatedBy = actor.id as unknown as Types.ObjectId;
     await doc.save();
+    if (key === 'site.maintenance') invalidateMaintenanceMode();
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
       action: 'setting.update',

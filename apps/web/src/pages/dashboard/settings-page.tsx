@@ -213,7 +213,7 @@ function DeleteAccount({ profile }: { profile: UserProfileDTO }) {
         </FormField>
       )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy} className="bg-destructive text-white hover:bg-destructive/90">{busy ? 'Deleting…' : 'Permanently delete account'}</Button>
+        <Button type="submit" disabled={busy} className="bg-destructive text-primary-foreground hover:bg-destructive/90">{busy ? 'Deleting…' : 'Permanently delete account'}</Button>
         <Button type="button" variant="ghost" onClick={() => { setOpen(false); setErrors({}); }}>Cancel</Button>
       </div>
     </form>

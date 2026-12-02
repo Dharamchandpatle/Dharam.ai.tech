@@ -1,0 +1,153 @@
+import { z } from 'zod';
+import { objectIdSchema, slugSchema } from './common';
+import { mediaLinkSchema } from './platform-operations';
+import { HOME_SECTIONS } from './site-content';
+
+export const STATIC_CMS_PAGES = {
+  about: 'About us', contact: 'Contact us', 'privacy-policy': 'Privacy policy', 'terms-of-service': 'Terms and conditions',
+  disclaimer: 'Disclaimer', faq: 'FAQ', advertise: 'Advertise with us', 'employer-information': 'Employer information',
+  'report-job': 'Report a job', 'editorial-policy': 'Editorial policy', 'cookie-policy': 'Cookie policy',
+} as const;
+export type StaticCmsKey = keyof typeof STATIC_CMS_PAGES;
+export const STATIC_CMS_PATHS: Record<StaticCmsKey, string> = {
+  about: '/about', contact: '/contact', 'privacy-policy': '/privacy-policy', 'terms-of-service': '/terms-of-service',
+  disclaimer: '/disclaimer', faq: '/faq', advertise: '/advertise', 'employer-information': '/employer-information',
+  'report-job': '/report-job', 'editorial-policy': '/editorial-policy', 'cookie-policy': '/cookie-policy',
+};
+export const LEGAL_CMS_PAGES: readonly StaticCmsKey[] = ['privacy-policy', 'terms-of-service', 'disclaimer', 'editorial-policy', 'cookie-policy'];
+export const CMS_INTERNAL_LINKS = [
+  '/', '/jobs', '/jobs/latest', '/jobs/freshers', '/jobs/internships', '/jobs/experienced', '/jobs/remote',
+  '/jobs/government', '/jobs/closing-soon', '/jobs/highest-paying', '/companies', '/articles', '/hiring-updates',
+  '/about', '/contact', '/faq', '/advertise', '/privacy-policy', '/terms-of-service', '/disclaimer', '/report-job',
+  '/employer/register', '/status',
+  '/employer-information', '/editorial-policy', '/cookie-policy',
+] as const;
+
+export const cmsHttps = z.string().trim().max(500).url().refine((value) => {
+  if (!/^https:\/\//i.test(value) || /[\\\s]/u.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, 'Use an HTTPS URL without credentials');
+
+export const CMS_PAGE_ALIAS = /^\/pages\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const cmsDestination = z.union([z.enum(CMS_INTERNAL_LINKS), z.string().max(167).regex(CMS_PAGE_ALIAS), cmsHttps]);
+const text = (max: number) => z.string().trim().max(max);
+const label = (max: number) => text(max).min(1);
+const link = z.object({ label: label(40), url: cmsDestination }).strict();
+const optionalLink = link.nullable();
+export const CMS_DEVICES = ['all', 'desktop', 'mobile'] as const;
+const device = z.enum(CMS_DEVICES);
+const uniqueBy = <T, K>(rows: T[], key: (item: T) => K) => rows.length === new Set(rows.map(key)).size;
+
+export const HOME_COMPONENTS = [
+  ...HOME_SECTIONS, 'freshers', 'internships', 'experienced', 'remote', 'government', 'skills',
+  'hiring_updates', 'articles', 'newsletter', 'whatsapp', 'telegram', 'promotion',
+] as const;
+export const HOME_JOB_COMPONENTS: readonly string[] = ['latest', 'featured', 'closing_soon', 'most_viewed', 'highest_paying', 'hiring_drives',
+  'freshers', 'internships', 'experienced', 'remote', 'government'];
+const homeSection = z.object({
+  type: z.enum(HOME_COMPONENTS), enabled: z.boolean(), heading: text(100), description: text(300),
+  layout: z.enum(['cards', 'list']), limit: z.number().int().min(1).max(12), device, cta: optionalLink,
+  source: z.enum(['automatic', 'manual']), items: z.array(slugSchema).max(12).refine((items) => uniqueBy(items, (item) => item)),
+}).strict().superRefine((item, ctx) => {
+  if (item.source === 'manual' && ![...HOME_JOB_COMPONENTS, 'companies'].includes(item.type)) {
+    ctx.addIssue({ code: 'custom', path: ['source'], message: 'Manual selections are available for jobs and companies' });
+  }
+});
+export const homeCmsSchema = z.object({
+  hero: z.object({
+    title: text(120), description: text(360), searchPlaceholder: text(100), image: mediaLinkSchema.nullable(),
+    imageAlt: text(200), trust: text(120), showStats: z.boolean(), primary: optionalLink, secondary: optionalLink,
+  }).strict(),
+  sections: z.array(homeSection).max(HOME_COMPONENTS.length).refine((rows) => uniqueBy(rows, (row) => row.type), 'Each section can appear once'),
+}).strict();
+export type HomeCms = z.output<typeof homeCmsSchema>;
+export type HomeCmsSection = HomeCms['sections'][number];
+
+export const navigationCmsSchema = z.object({ items: z.array(z.object({
+  ...link.shape, enabled: z.boolean(), device, children: z.array(link).max(8),
+}).strict()).max(12) }).strict();
+export type NavigationCms = z.output<typeof navigationCmsSchema>;
+export const footerCmsSchema = z.object({
+  description: text(360), logo: mediaLinkSchema.nullable(), supportEmail: z.string().trim().email().max(254).nullable(),
+  copyright: text(140), newsletter: z.boolean(), whatsapp: cmsHttps.nullable(), telegram: cmsHttps.nullable(),
+  socials: z.array(link).max(12), groups: z.array(z.object({ title: label(40), links: z.array(link).max(12) }).strict()).max(6),
+}).strict();
+export type FooterCms = z.output<typeof footerCmsSchema>;
+
+export const BANNER_PLACEMENTS = ['home_top', 'home_sections', 'jobs', 'job_detail', 'companies', 'articles', 'sidebar', 'announcement_bar'] as const;
+export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number];
+export const BANNER_TYPES = ['promotion', 'important', 'new_feature', 'hiring_alert', 'maintenance', 'community'] as const;
+export const bannerCmsSchema = z.object({
+  items: z.array(z.object({
+    id: slugSchema, type: z.enum(BANNER_TYPES), title: label(120), description: text(350),
+    image: mediaLinkSchema.nullable(), mobileImage: mediaLinkSchema.nullable(), imageAlt: text(200), cta: optionalLink,
+    placement: z.enum(BANNER_PLACEMENTS), priority: z.number().int().min(0).max(1000),
+    startsAt: z.string().datetime({ offset: true }).nullable(), endsAt: z.string().datetime({ offset: true }).nullable(),
+    active: z.boolean(), audience: z.enum(['everyone', 'guests', 'job_seekers', 'employers']), device, dismissible: z.boolean(),
+  }).strict().refine((item) => !item.startsAt || !item.endsAt || Date.parse(item.startsAt) < Date.parse(item.endsAt),
+    { path: ['endsAt'], message: 'End time must follow the start time' })).max(25)
+    .refine((rows) => uniqueBy(rows, (row) => row.id), 'Banner IDs must be unique'),
+}).strict();
+export type BannerCms = z.output<typeof bannerCmsSchema>;
+export type CmsBanner = BannerCms['items'][number];
+export function bannerIsActive(item: CmsBanner, now = Date.now()) {
+  return item.active && (!item.startsAt || Date.parse(item.startsAt) <= now) && (!item.endsAt || Date.parse(item.endsAt) > now);
+}
+export const bannerEventSchema = z.object({ id: slugSchema, event: z.enum(['impression', 'click']) }).strict();
+
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Use a six-digit hex color');
+export const brandingCmsSchema = z.object({
+  name: text(40), tagline: text(140), description: text(360), logo: mediaLinkSchema.nullable(), darkLogo: mediaLinkSchema.nullable(),
+  favicon: mediaLinkSchema.nullable(), primary: hexColor.nullable(), secondary: hexColor.nullable(), contact: text(200),
+  supportEmail: z.string().trim().email().max(254).nullable(), metaTitle: text(70), metaDescription: text(170), socialImage: mediaLinkSchema.nullable(),
+}).strict();
+export type BrandingCms = z.output<typeof brandingCmsSchema>;
+
+const timezone = z.string().max(80).refine((value) => {
+  try { new Intl.DateTimeFormat('en-IN', { timeZone: value }); return true; } catch { return false; }
+}, 'Enter a valid IANA time zone');
+export const preferencesCmsSchema = z.object({
+  timezone, pageSize: z.union([z.literal(10), z.literal(20), z.literal(50)]), defaultExpiryDays: z.number().int().min(1).max(365).nullable(),
+  features: z.object({ newsletter: z.boolean(), promotions: z.boolean(), websiteAnalytics: z.boolean() }).strict(),
+}).strict();
+export type PreferencesCms = z.output<typeof preferencesCmsSchema>;
+
+export const staticPageCmsSchema = z.object({
+  title: label(120), description: text(350), content: text(28_000), metaTitle: text(70), metaDescription: text(170),
+  slug: slugSchema.optional(),
+  ownerReviewed: z.boolean(),
+}).strict();
+export type StaticPageCms = z.output<typeof staticPageCmsSchema>;
+export const CMS_KEYS = ['home', 'navigation', 'footer', 'branding', 'banners', 'preferences', ...Object.keys(STATIC_CMS_PAGES) as StaticCmsKey[]] as const;
+export const cmsKeySchema = z.enum(CMS_KEYS);
+export type CmsKey = z.output<typeof cmsKeySchema>;
+export const cmsDraftSchema = z.object({ version: z.number().int().nonnegative(), draft: z.unknown() }).strict();
+export const cmsActionSchema = z.object({
+  version: z.number().int().nonnegative(), action: z.enum(['review', 'approve', 'reopen', 'publish', 'archive', 'restore']),
+  revisionId: objectIdSchema.optional(),
+}).strict();
+export type CmsAction = z.output<typeof cmsActionSchema>;
+export interface CmsDocument<T = unknown> {
+  key: CmsKey;
+  state: 'draft' | 'review' | 'approved' | 'published' | 'archived';
+  version: number;
+  draft: T | null;
+  live: T | null;
+  editedAt: string | null;
+  publishedAt: string | null;
+  revisions: { id: string; at: string; action: 'publish' | 'archive' }[];
+}
+export interface CmsOverview {
+  articles: { published: number; draft: number; scheduled: number; archived: number; waitingReview: number };
+  recent: { id: string; title: string; updatedAt: string }[];
+  performance: { id: string; title: string; opens: number }[];
+  missingSeo: number;
+  brokenMedia: number;
+  site?: { awaitingReview: number; activeBanners: number; homepageSections: number; edited: { key: CmsKey; at: string }[];
+    bannerPerformance: { id: string; title: string; impressions: number; clicks: number }[]; brokenInternal: string[] };
+}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { employerController } from '../controllers/employer.controller';
 import { requireAuth } from '../middleware/authenticate';
-import { loadEmployer, requireVerifiedEmail } from '../middleware/company-access';
+import { loadEmployer, requireApprovedSubmission, requireVerifiedEmail } from '../middleware/company-access';
 import { requireCompanyMember } from '../middleware/company-access';
 import { sensitiveRateLimiter } from '../middleware/rate-limit';
 
@@ -42,7 +42,7 @@ employerRouter.get(`${company}/submissions`, requireCompanyMember(), employerCon
 employerRouter.post(`${company}/submissions`, requireCompanyMember('jobs:create'), requireVerifiedEmail, employerController.createSubmission);
 employerRouter.get(`${company}/submissions/:id`, requireCompanyMember(), employerController.getSubmission);
 employerRouter.patch(`${company}/submissions/:id`, requireCompanyMember('jobs:edit'), employerController.updateSubmission);
-employerRouter.post(`${company}/submissions/:id/submit`, requireCompanyMember('jobs:create'), requireVerifiedEmail, employerController.submitSubmission);
+employerRouter.post(`${company}/submissions/:id/submit`, requireCompanyMember('jobs:create'), requireVerifiedEmail, requireApprovedSubmission, employerController.submitSubmission);
 employerRouter.post(`${company}/submissions/:id/duplicate`, requireCompanyMember('jobs:create'), employerController.duplicateSubmission);
 employerRouter.get(`${company}/submissions/:id/activity`, requireCompanyMember(), employerController.submissionActivity);
 

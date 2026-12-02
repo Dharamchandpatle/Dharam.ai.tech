@@ -23,6 +23,9 @@ import { messagingConsentSchema, notificationSettingsSchema, pushSubscribeSchema
 import { requireAuth } from '../middleware/authenticate';
 import { sensitiveRateLimiter } from '../middleware/rate-limit';
 import { validate } from '../middleware/validate';
+import { env } from '../config/env';
+import { User } from '../models';
+import { ApiError } from '../utils/api-error';
 
 const idParams = z.object({ id: objectIdSchema });
 const slugParams = z.object({ slug: slugSchema });
@@ -34,8 +37,16 @@ const slugParams = z.object({ slug: slugSchema });
  */
 export const meRouter = Router();
 meRouter.use(requireAuth('User'));
+meRouter.use(['/dashboard', '/saved-jobs', '/alerts', '/applications'], async (req, _res, next) => {
+  if (env.REQUIRE_VERIFIED_JOBSEEKER_WORKSPACE && !(await User.exists({ _id: req.auth?.sub, emailVerifiedAt: { $type: 'date' } }))) {
+    return next(ApiError.forbidden('Verify your email to use the job seeker workspace.'));
+  }
+  next();
+});
 
 meRouter.get('/dashboard', c.dashboard);
+meRouter.get('/newsletter', notificationController.newsletterPreference);
+meRouter.patch('/newsletter', notificationController.updateNewsletterPreference);
 meRouter.get('/profile', c.getProfile);
 meRouter.patch('/profile', validate({ body: profileUpdateSchema }), c.updateProfile);
 meRouter.put('/notification-preferences', validate({ body: notificationPreferencesSchema }), c.updateNotificationPreferences);

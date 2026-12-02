@@ -4,84 +4,136 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * JobSetu design tokens. Documented in docs/DESIGN_SYSTEM.md.
- * Light is the default theme. Colours are OKLCH so steps stay perceptually even.
- *  - primary  "setu blue": trust and action. Used for CTAs, links and focus.
- *  - accent   marigold: sparingly, for Featured and highlight moments only.
- *  - surface  a faint cool neutral for panels, so cards read against white.
+ * JobSetu design tokens. Every colour in the app comes from these variables; components never hard-code colours.
+ * Values follow the brand specification (light and dark). Derived tints (primary-soft, the soft surfaces) are marked.
+ * Coral is the primary accent in both themes. Marigold (accent) is kept only for "Featured" highlights.
  */
 :root {
   --radius: 0.75rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.22 0.03 262);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.03 262);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.03 262);
+  --background: #f7f8fa;
+  --foreground: #344255;
+  --card: #ffffff;
+  --card-foreground: #344255;
+  --popover: #ffffff;
+  --popover-foreground: #344255;
 
-  --surface: oklch(0.985 0.004 250);
-  --muted: oklch(0.965 0.006 250);
-  --muted-foreground: oklch(0.5 0.02 258);
+  /* Input background and panel surfaces. */
+  --surface: #f8f9fb;
+  --input-background: #f8f9fb;
+  --muted: #f0f2f5;
+  --muted-foreground: #788494;
 
-  --primary: oklch(0.47 0.18 266);
-  --primary-foreground: oklch(0.99 0 0);
-  --primary-hover: oklch(0.41 0.18 266);
-  --primary-soft: oklch(0.955 0.025 266);
+  --primary: #ef6268;
+  --primary-foreground: #ffffff;
+  --primary-hover: #e6535b;
+  /* Derived: a light coral tint for selected states and soft backgrounds. */
+  --primary-soft: #fdeeef;
 
-  --secondary: oklch(0.965 0.006 250);
-  --secondary-foreground: oklch(0.28 0.04 262);
+  --secondary: #f0f2f5;
+  --secondary-foreground: #344255;
 
   --accent: oklch(0.84 0.14 80);
   --accent-foreground: oklch(0.3 0.07 60);
   --accent-soft: oklch(0.965 0.04 85);
 
-  --destructive: oklch(0.6 0.2 27);
-  --destructive-soft: oklch(0.96 0.02 27);
-  --success: oklch(0.56 0.13 155);
-  --success-soft: oklch(0.965 0.03 155);
+  /* Accessible status colours on white and on the light background. */
+  --destructive: #c53030;
+  --destructive-soft: #fdecec;
+  --success: #1f7a4d;
+  --success-soft: #e8f5ee;
 
-  --border: oklch(0.92 0.006 255);
-  --input: oklch(0.9 0.008 255);
-  --ring: oklch(0.55 0.18 266);
+  --border: #e7eaee;
+  --input: #e7eaee;
+  --ring: #ef6268;
 
-  --elevation-xs: 0 1px 2px oklch(0.2 0.03 262 / 0.05);
-  --elevation-card: 0 1px 2px oklch(0.2 0.03 262 / 0.04), 0 2px 8px -3px oklch(0.2 0.03 262 / 0.07);
-  --elevation-lift: 0 16px 36px -16px oklch(0.3 0.09 266 / 0.25), 0 2px 6px oklch(0.2 0.03 262 / 0.05);
-  --elevation-pop: 0 24px 56px -18px oklch(0.2 0.03 262 / 0.28);
+  /* Chart series. Dark values lift the same hues for contrast on the dark card. */
+  --chart-1: #ef6268;
+  --chart-2: #1f7a4d;
+  --chart-3: #6d4fd6;
+  --chart-4: #d9641b;
+
+  --elevation-xs: 0 1px 2px rgb(52 66 85 / 0.05);
+  --elevation-card: 0 1px 2px rgb(52 66 85 / 0.04), 0 2px 8px -3px rgb(52 66 85 / 0.08);
+  --elevation-lift: 0 16px 36px -16px rgb(239 98 104 / 0.25), 0 2px 6px rgb(52 66 85 / 0.06);
+  --elevation-pop: 0 24px 56px -18px rgb(52 66 85 / 0.28);
 }
 
 .dark {
-  --background: oklch(0.17 0.02 265);
-  --foreground: oklch(0.96 0.005 255);
-  --card: oklch(0.21 0.025 265);
-  --card-foreground: oklch(0.96 0.005 255);
-  --popover: oklch(0.21 0.025 265);
-  --popover-foreground: oklch(0.96 0.005 255);
-  --surface: oklch(0.19 0.022 265);
-  --muted: oklch(0.25 0.025 265);
-  --muted-foreground: oklch(0.7 0.02 260);
-  --primary: oklch(0.7 0.14 265);
-  --primary-foreground: oklch(0.17 0.02 265);
-  --primary-hover: oklch(0.76 0.13 265);
-  --primary-soft: oklch(0.26 0.04 265);
-  --secondary: oklch(0.27 0.03 265);
-  --secondary-foreground: oklch(0.92 0.01 255);
+  --background: #111827;
+  --foreground: #f3f4f6;
+  --card: #1b2432;
+  --card-foreground: #f3f4f6;
+  --popover: #1b2432;
+  --popover-foreground: #f3f4f6;
+
+  --surface: #222e3d;
+  --input-background: #202b3a;
+  --muted: #222e3d;
+  --muted-foreground: #a6b0be;
+
+  --primary: #f16a70;
+  --primary-foreground: #111827;
+  --primary-hover: #fa7a80;
+  /* Derived: coral at low opacity over the dark card. */
+  --primary-soft: #3a2a30;
+
+  --secondary: #222e3d;
+  --secondary-foreground: #f3f4f6;
+
   --accent: oklch(0.8 0.15 80);
   --accent-foreground: oklch(0.22 0.04 60);
   --accent-soft: oklch(0.3 0.05 80);
-  --destructive: oklch(0.65 0.2 25);
-  --destructive-soft: oklch(0.28 0.06 25);
-  --success: oklch(0.7 0.14 155);
-  --success-soft: oklch(0.27 0.05 155);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.6 0.14 265);
-  --elevation-card: 0 1px 2px oklch(0 0 0 / 0.3);
-  --elevation-lift: 0 16px 36px -16px oklch(0 0 0 / 0.5);
+
+  --destructive: #f87171;
+  --destructive-soft: #3b2226;
+  --success: #4ade80;
+  --success-soft: #1d3327;
+
+  --border: #344052;
+  --input: #344052;
+  --ring: #f16a70;
+
+  --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+  --chart-1: #f16a70;
+  --chart-2: #4ade80;
+  --chart-3: #a78bfa;
+  --chart-4: #fb923c;
+
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-lift: 0 16px 36px -16px rgb(0 0 0 / 0.5);
+  --elevation-pop: 0 24px 56px -18px rgb(0 0 0 / 0.6);
+}
+
+.admin-workspace {
+  --background: #f5f7fa;
+  --card: #ffffff;
+  --primary: #eb6064;
+  --primary-foreground: #181014;
+  --primary-hover: #e4555a;
+  --muted-foreground: #546172;
+  --input: #aab5c3;
+  --admin-accent-text: #922c37;
+  --destructive-foreground: #ffffff;
+}
+
+.dark .admin-workspace {
+  --background: #0f141b;
+  --card: #171e27;
+  --primary: #f16a70;
+  --primary-hover: #fa7a80;
+  --muted-foreground: #a6b0be;
+  --input: #657386;
+  --admin-accent-text: #ff8b93;
+  --destructive-foreground: #181014;
+}
+
+.admin-workspace .text-primary {
+  color: var(--admin-accent-text);
 }
 
 @theme inline {
+  --color-destructive-foreground: var(--destructive-foreground, #ffffff);
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
 
   --color-background: var(--background);
@@ -91,6 +143,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-surface: var(--surface);
+  --color-input-background: var(--input-background);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-primary: var(--primary);
@@ -165,6 +218,10 @@
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground antialiased;

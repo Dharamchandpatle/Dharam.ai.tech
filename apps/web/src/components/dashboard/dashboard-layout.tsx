@@ -62,7 +62,7 @@ function DashboardShell() {
                 <Icon className="size-4" />
                 {label}
                 {to === '/dashboard/notifications' && unread > 0 && (
-                  <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-white">{unread}</span>
+                  <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-primary-foreground">{unread}</span>
                 )}
               </NavLink>
             </li>

@@ -17,3 +17,6 @@ publicSeoRouter.get('/landing', seoController.landing);
 /** Admin view. Changing the switches uses the existing settings screen (setting:configure). */
 export const adminSeoRouter = Router();
 adminSeoRouter.get('/overview', requirePermission('setting:read'), seoController.overview);
+adminSeoRouter.get('/redirects', requirePermission('setting:read'), seoController.redirects);
+adminSeoRouter.post('/redirects', requirePermission('setting:configure'), seoController.createRedirect);
+adminSeoRouter.delete('/redirects/:id', requirePermission('setting:configure'), seoController.removeRedirect);

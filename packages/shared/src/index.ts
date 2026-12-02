@@ -18,5 +18,8 @@ export * from './schemas/employer';
 export * from './schemas/import';
 export * from './schemas/notifications';
 export * from './schemas/seo';
+export * from './schemas/site-content';
+export * from './schemas/platform-operations';
+export * from './schemas/cms';
 export type * from './types/api';
 export type * from './types/dto';

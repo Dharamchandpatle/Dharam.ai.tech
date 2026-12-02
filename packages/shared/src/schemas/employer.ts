@@ -11,6 +11,7 @@ import {
   WORK_MODES,
 } from '../constants/enums';
 import { objectIdSchema, paginationQuerySchema } from './common';
+import { mediaLinkSchema } from './platform-operations';
 
 const httpsLink = z
   .string()
@@ -43,7 +44,7 @@ export const employerCompanyUpdateSchema = z
     description: z.string().trim().max(5000).nullable(),
     size: z.enum(COMPANY_SIZES).nullable(),
     foundedYear: z.number().int().min(1800).max(2100).nullable(),
-    logoUrl: httpsLink.nullable(),
+    logoUrl: mediaLinkSchema.nullable(),
     socialLinks: z.object({ linkedin: httpsLink.nullable().optional(), twitter: httpsLink.nullable().optional() }).optional(),
   })
   .partial()

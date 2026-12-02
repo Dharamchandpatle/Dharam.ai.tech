@@ -1,8 +1,12 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
-// Load apps/api/.env when present. Real environments (Render, CI) inject variables directly.
-loadDotenv({ quiet: true });
+// Source lives in src/config and the bundled config lives in dist. Both use the API package's .env.
+const parent = new URL('../', import.meta.url);
+const apiRoot = existsSync(new URL('package.json', parent)) ? parent : new URL('../', parent);
+loadDotenv({ path: fileURLToPath(new URL('.env', apiRoot)), quiet: true });
 
 const bool = (fallback: boolean) =>
   z
@@ -34,6 +38,7 @@ const schema = z
     /** Development convenience: run an ephemeral MongoDB in-process (auto-seeded). Never in production. */
     MONGODB_IN_MEMORY: bool(false),
     MONGODB_AUTO_INDEX: bool(true),
+    BACKUP_DIR: z.string().optional(),
 
     WEB_APP_URL: z.string().url().default('http://localhost:5173'),
     CORS_ORIGINS: csv,
@@ -45,6 +50,11 @@ const schema = z
     COOKIE_DOMAIN: z.string().optional(),
     COOKIE_SECURE: bool(false),
     BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
+    ALLOW_USER_REGISTRATION: bool(true),
+    ALLOW_EMPLOYER_REGISTRATION: bool(true),
+    REQUIRE_VERIFIED_JOBSEEKER_WORKSPACE: bool(false),
+    REQUIRE_STAFF_JOB_REVIEW: bool(false),
+    REQUIRE_APPROVED_EMPLOYER_SUBMISSIONS: bool(false),
 
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),

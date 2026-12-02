@@ -11,7 +11,7 @@ export function NotificationBell() {
       <Link to="/dashboard/notifications" aria-label={label} title={label}>
         <BellIcon />
         {count > 0 && (
-          <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-white">
+          <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-primary-foreground">
             {count > 99 ? '99+' : count}
           </span>
         )}

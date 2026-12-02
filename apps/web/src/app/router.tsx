@@ -4,6 +4,7 @@ import { GuestOnly, RequireAuth } from '@/components/auth/route-guards';
 import { DashboardLayout } from '@/components/dashboard/dashboard-layout';
 import { RequireStaff } from '@/components/auth/route-guards';
 import { AdminShell } from '@/components/admin/admin-shell';
+import { StaffPermission } from '@/components/admin/admin-data';
 import { EmployerShell, RequireEmployer } from '@/components/employer/employer-shell';
 import { RootLayout } from '@/layouts/root-layout';
 import { RouteErrorBoundary } from './route-error-boundary';
@@ -43,14 +44,51 @@ const NotificationsPage = lazy(() => import('@/pages/dashboard/notifications-pag
 const ProfilePage = lazy(() => import('@/pages/dashboard/profile-page'));
 const SettingsPage = lazy(() => import('@/pages/dashboard/settings-page'));
 const AdminDashboardPage = lazy(() => import('@/pages/admin/dashboard-page'));
+const AdminWebsiteAnalytics = lazy(() => import('@/pages/admin/website-analytics-page'));
+const AdminBackups = lazy(() => import('@/pages/admin/backups-page'));
+const mediaAdmin = () => import('@/pages/admin/media-page');
+const AdminMediaLibrary = page(mediaAdmin, 'MediaLibraryPage');
+const AdminStorageSettings = page(mediaAdmin, 'StorageSettingsPage');
 const AdminJobsPage = lazy(() => import('@/pages/admin/jobs-page'));
 const AdminReviewPage = lazy(() => import('@/pages/admin/review-page'));
 const AdminPeoplePage = lazy(() => import('@/pages/admin/people-page'));
+const AdminUserProfile = page(() => import('@/pages/admin/people-page'), 'UserProfilePage');
 const AdminAuditPage = lazy(() => import('@/pages/admin/audit-page'));
 const adminArticles = () => import('@/pages/admin/articles-page');
 const AdminArticlesPage = page(adminArticles, 'AdminArticlesPage');
 const AdminArticleEditorPage = page(adminArticles, 'AdminArticleEditorPage');
 const AdminSeoPage = lazy(() => import('@/pages/admin/seo-page').then((m) => ({ default: m.AdminSeoPage })));
+const AdminRedirectsPage = lazy(() => import('@/pages/admin/seo-page').then((m) => ({ default: m.RedirectsPage })));
+const AdminCreateJobPage = lazy(() => import('@/pages/admin/create-job-page'));
+const AdminCatalogPage = lazy(() => import('@/pages/admin/catalog-page'));
+const AdminImportsPage = lazy(() => import('@/pages/admin/imports-page'));
+const companiesAdmin = () => import('@/pages/admin/companies-page');
+const AdminCompaniesPage = page(companiesAdmin, 'CompaniesPage');
+const AdminCompanyEditor = lazy(() => companiesAdmin().then((module) => ({ default: module.CompanyEditorPage })));
+const AdminCompanyVerification = page(companiesAdmin, 'CompanyVerificationsPage');
+const settingsAdmin = () => import('@/pages/admin/settings-page');
+const AdminSettingsPage = page(settingsAdmin, 'SettingsPage');
+const cmsAdmin = () => import('@/pages/admin/cms-page');
+const AdminCmsOverview = page(cmsAdmin, 'CmsOverviewPage');
+const AdminCmsEditor = page(cmsAdmin, 'CmsEditorPage');
+const AdminStaticCms = page(cmsAdmin, 'StaticCmsIndex');
+const AdminSiteContent = page(settingsAdmin, 'SiteContentPage');
+const AdminSystemHealth = page(settingsAdmin, 'SystemHealthPage');
+const operationsAdmin = () => import('@/pages/admin/operations-page');
+const AdminVocabularyPage = page(operationsAdmin, 'VocabularyPage');
+const AdminActivityPage = page(operationsAdmin, 'AccountActivityPage');
+const AdminIntegrationsPage = page(operationsAdmin, 'IntegrationsPage');
+const AdminEmailLogsPage = page(operationsAdmin, 'EmailLogsPage');
+const AdminStaffSessions = page(settingsAdmin, 'StaffSessionsPage');
+const communicationsAdmin = () => import('@/pages/admin/communications-page');
+const AdminAnnouncements = page(communicationsAdmin, 'AnnouncementsPage');
+const AdminAnnouncementEditor = page(communicationsAdmin, 'AnnouncementEditorPage');
+const AdminNotificationCenter = page(communicationsAdmin, 'NotificationCenterPage');
+const AdminNewsletter = page(communicationsAdmin, 'NewsletterSubscribersPage');
+const NewsletterUnsubscribePage = lazy(() => import('@/pages/public/newsletter-unsubscribe-page'));
+const employersAdmin = () => import('@/pages/admin/employers-page');
+const AdminEmployersPage = page(employersAdmin, 'EmployersPage');
+const AdminInviteStaffPage = page(employersAdmin, 'InviteStaffPage');
 const employerPages = () => import('@/pages/employer/portal-pages');
 const EmployerHomePage = page(employerPages, 'EmployerHomePage');
 const EmployerDashboardPage = page(employerPages, 'CompanyDashboardPage');
@@ -89,6 +127,8 @@ const DisclaimerPage = page(info, 'DisclaimerPage');
 const FaqPage = page(info, 'FaqPage');
 const ContactPage = page(info, 'ContactPage');
 const ReportJobPage = page(info, 'ReportJobPage');
+const ManagedInfoPage = lazy(() => info().then((mod) => ({ default: mod.ManagedInfoPage })));
+const ManagedPageAlias = page(info, 'ManagedPageAlias');
 
 /**
  * The complete public route table. Keep it in step with lib/routes.ts; `npm run routes:check`
@@ -139,6 +179,10 @@ export const router = createBrowserRouter([
       { path: 'faq', element: <FaqPage /> },
       { path: 'contact', element: <ContactPage /> },
       { path: 'report-job', element: <ReportJobPage /> },
+      { path: 'employer-information', element: <ManagedInfoPage page="employer-information" /> },
+      { path: 'editorial-policy', element: <ManagedInfoPage page="editorial-policy" /> },
+      { path: 'cookie-policy', element: <ManagedInfoPage page="cookie-policy" /> },
+      { path: 'pages/:slug', element: <ManagedPageAlias /> },
       { path: 'privacy-policy', element: <PrivacyPolicyPage /> },
       { path: 'terms-of-service', element: <TermsOfServicePage /> },
       { path: 'disclaimer', element: <DisclaimerPage /> },
@@ -154,6 +198,7 @@ export const router = createBrowserRouter([
       { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'account', element: <RequireAuth><AccountPage /></RequireAuth> },
       { path: 'alerts/unsubscribe', element: <AlertUnsubscribePage /> },
+      { path: 'newsletter/unsubscribe', element: <NewsletterUnsubscribePage /> },
 
       // Job seeker workspace (auth + job-seeker account required)
       {
@@ -206,14 +251,45 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteErrorBoundary />,
     children: [
-      { index: true, element: <AdminDashboardPage /> },
-      { path: 'jobs', element: <AdminJobsPage /> },
+      { index: true, element: <StaffPermission permission="analytics:read"><AdminDashboardPage /></StaffPermission> },
+      { path: 'analytics', element: <StaffPermission permission="analytics:read"><AdminDashboardPage analyticsOnly /></StaffPermission> },
+      { path: 'analytics/website', element: <StaffPermission permission="analytics:read"><AdminWebsiteAnalytics /></StaffPermission> },
+      { path: 'jobs', element: <StaffPermission permission="job:read"><AdminJobsPage /></StaffPermission> },
+      { path: 'jobs/new', element: <StaffPermission permission="job:create"><AdminCreateJobPage /></StaffPermission> },
       { path: 'review', element: <AdminReviewPage /> },
-      { path: 'articles', element: <AdminArticlesPage /> },
+      { path: 'companies', element: <StaffPermission permission="company:read"><AdminCompaniesPage /></StaffPermission> },
+      { path: 'companies/new', element: <StaffPermission permission="company:manage"><AdminCompanyEditor create /></StaffPermission> },
+      { path: 'companies/:id', element: <StaffPermission permission="company:update"><AdminCompanyEditor /></StaffPermission> },
+      { path: 'company-verifications', element: <StaffPermission permission="company:read"><AdminCompanyVerification /></StaffPermission> },
+      { path: 'employers', element: <StaffPermission permission="employer:read"><AdminEmployersPage /></StaffPermission> },
+      { path: 'taxonomy/:entity', element: <AdminCatalogPage /> },
+      { path: 'taxonomy/reference/:facet', element: <AdminVocabularyPage /> },
+      { path: 'content', element: <StaffPermission permission="article:read"><AdminCmsOverview /></StaffPermission> },
+      { path: 'content/edit/:key', element: <StaffPermission permission="setting:read"><AdminCmsEditor /></StaffPermission> },
+      { path: 'content/pages', element: <StaffPermission permission="setting:read"><AdminStaticCms /></StaffPermission> },
+      { path: 'content/site', element: <StaffPermission permission="setting:read"><AdminSiteContent /></StaffPermission> },
+      { path: 'articles', element: <StaffPermission permission="article:read"><AdminArticlesPage /></StaffPermission> },
+      { path: 'content/media', element: <StaffPermission permission="article:read"><AdminMediaLibrary /></StaffPermission> },
       { path: 'articles/:id', element: <AdminArticleEditorPage /> },
-      { path: 'seo', element: <AdminSeoPage /> },
+      { path: 'seo', element: <StaffPermission permission="setting:read"><AdminSeoPage /></StaffPermission> },
+      { path: 'seo/redirects', element: <StaffPermission permission="setting:read"><AdminRedirectsPage /></StaffPermission> },
+      { path: 'announcements', element: <StaffPermission permission="notification:read"><AdminAnnouncements /></StaffPermission> },
+      { path: 'announcements/new', element: <StaffPermission permission="notification:create"><AdminAnnouncementEditor /></StaffPermission> },
+      { path: 'notifications', element: <StaffPermission permission="notification:read"><AdminNotificationCenter /></StaffPermission> },
+      { path: 'newsletter', element: <StaffPermission permission="notification:read"><AdminNewsletter /></StaffPermission> },
+      { path: 'imports', element: <AdminImportsPage /> },
       { path: 'people', element: <AdminPeoplePage /> },
-      { path: 'audit', element: <AdminAuditPage /> },
+      { path: 'people/:id', element: <StaffPermission permission="user:read"><AdminUserProfile /></StaffPermission> },
+      { path: 'staff/new', element: <StaffPermission permission="*:manage"><AdminInviteStaffPage /></StaffPermission> },
+      { path: 'sessions', element: <StaffPermission permission="admin:read"><AdminStaffSessions /></StaffPermission> },
+      { path: 'audit', element: <StaffPermission permission="audit_log:read"><AdminAuditPage /></StaffPermission> },
+      { path: 'activity', element: <StaffPermission permission="audit_log:read"><AdminActivityPage /></StaffPermission> },
+      { path: 'integrations', element: <StaffPermission permission="setting:read"><AdminIntegrationsPage /></StaffPermission> },
+      { path: 'email-logs', element: <StaffPermission permission="audit_log:read"><AdminEmailLogsPage /></StaffPermission> },
+      { path: 'settings', element: <StaffPermission permission="setting:read"><AdminSettingsPage /></StaffPermission> },
+      { path: 'storage', element: <StaffPermission permission="setting:read"><AdminStorageSettings /></StaffPermission> },
+      { path: 'backups', element: <StaffPermission permission="*:manage"><AdminBackups /></StaffPermission> },
+      { path: 'health', element: <StaffPermission permission="setting:read"><AdminSystemHealth /></StaffPermission> },
     ],
   },
 ]);

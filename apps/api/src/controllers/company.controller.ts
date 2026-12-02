@@ -1,4 +1,4 @@
-import { companyCreateSchema, companyDirectoryQuerySchema, companyUpdateSchema, objectIdSchema, slugSchema } from '@jobsetu/shared';
+import { booleanQuery, companyCreateSchema, companyDirectoryQuerySchema, companyUpdateSchema, objectIdSchema, slugSchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { validatedParams, validatedQuery } from '../middleware/validate';
@@ -8,6 +8,7 @@ import { sendPaginated, sendSuccess } from '../utils/api-response';
 
 export const idParamsSchema = z.object({ id: objectIdSchema });
 export const slugParams = z.object({ slug: slugSchema });
+const companyAdminQuery = z.object({ q: z.string().max(80).optional(), page: z.coerce.number().int().min(1).max(100_000).default(1), limit: z.coerce.number().int().min(1).max(50).default(20), verified: booleanQuery, featured: booleanQuery, archived: booleanQuery });
 
 const canVerify = (perms: string[] = []) => perms.includes('company:manage') || perms.includes('*:manage');
 
@@ -37,10 +38,8 @@ export const companyController = {
   // ---------- admin ----------
 
   async adminList(req: Request, res: Response) {
-    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : undefined;
-    const page = Math.max(1, Number(req.query.page ?? 1) || 1);
-    const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
-    const { items, pagination } = await companyService.adminList(q, page, limit);
+    const { q, page, limit, verified, featured, archived } = companyAdminQuery.parse(req.query);
+    const { items, pagination } = await companyService.adminList(q, page, limit, verified, featured, archived);
     sendPaginated(res, items, pagination);
   },
 
@@ -59,8 +58,8 @@ export const companyController = {
     const { id } = validatedParams(res, idParamsSchema);
     const body = companyUpdateSchema.parse(req.body);
     // Verification is a trust decision. Editors can change details; only company managers can change verification.
-    if (body.isVerified !== undefined && !canVerify(req.auth?.perms)) {
-      throw ApiError.forbidden('Only company managers can change verification.');
+    if ((body.isVerified !== undefined || body.isFeatured !== undefined) && !canVerify(req.auth?.perms)) {
+      throw ApiError.forbidden('Only company managers can change verification or featured placement.');
     }
     const ctx = auditContext(req, res);
     sendSuccess(res, await companyService.update(id, body, ctx.actor, ctx.context));
@@ -71,6 +70,11 @@ export const companyController = {
     const ctx = auditContext(req, res);
     await companyService.remove(id, ctx.actor, ctx.context);
     res.status(204).end();
+  },
+  async adminRestore(req: Request, res: Response) {
+    const { id } = validatedParams(res, idParamsSchema);
+    const { actor, context } = auditContext(req, res);
+    sendSuccess(res, await companyService.restore(id, actor, context));
   },
 
   async adminDuplicates(req: Request, res: Response) {

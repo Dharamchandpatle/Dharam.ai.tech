@@ -13,7 +13,10 @@ const companySchema = new Schema(
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
     slug: slugField,
     logo: { type: mediaSchema, default: null },
+    cover: { type: mediaSchema, default: null },
     website: urlField(),
+    careersUrl: urlField(),
+    officeLocations: [{ type: String, trim: true, maxlength: 120 }],
     description: { type: String, trim: true, maxlength: 5000, default: null },
     industry: { type: String, trim: true, maxlength: 80, default: null },
     type: { type: String, enum: COMPANY_TYPES, required: true, default: 'private' },
@@ -21,11 +24,19 @@ const companySchema = new Schema(
     headquarters: { type: String, trim: true, maxlength: 120, default: null },
     foundedYear: { type: Number, min: 1800, max: 2100, default: null },
     socialLinks: {
-      type: new Schema({ linkedin: urlField(), twitter: urlField() }, { _id: false }),
+      type: new Schema({ linkedin: urlField(), twitter: urlField(), officialProfile: urlField() }, { _id: false }),
       default: () => ({}),
     },
     /** Verified by staff — shown as a trust badge on listings. */
     isVerified: { type: Boolean, default: false },
+    isFeatured: { type: Boolean, default: false },
+    seo: {
+      type: new Schema({
+        metaTitle: { type: String, trim: true, maxlength: 70, default: null },
+        metaDescription: { type: String, trim: true, maxlength: 170, default: null },
+      }, { _id: false }),
+      default: null,
+    },
     /** Identity check requested by the company and decided by staff. Official contact details live here, not on the account. */
     verification: {
       type: new Schema(

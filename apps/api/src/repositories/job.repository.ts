@@ -97,9 +97,9 @@ export const jobRepository = {
   },
 
   /** Open-job counts grouped by a field (array fields are unwound). */
-  async countOpenBy(field: 'category' | 'locations' | 'company', now = new Date()) {
+  async countOpenBy(field: 'category' | 'locations' | 'company', now = new Date(), filter: JobFilter = {}) {
     const rows = await Job.aggregate<{ _id: Types.ObjectId; count: number }>([
-      { $match: publicJobFilter(now) },
+      { $match: { ...filter, ...publicJobFilter(now) } },
       ...(field === 'locations' ? [{ $unwind: '$locations' }] : []),
       { $group: { _id: `$${field}`, count: { $sum: 1 } } },
     ]);

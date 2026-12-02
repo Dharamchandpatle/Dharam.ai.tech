@@ -37,7 +37,7 @@ export const announcementCreateSchema = z
     audience: z.enum(ANNOUNCEMENT_AUDIENCES),
     channels: z.object({ email: z.boolean().default(true), inApp: z.boolean().default(true) }).default({}),
     /** Link to a platform page. Relative paths only, so an announcement cannot send people to an unknown site. */
-    link: z.string().trim().max(300).regex(/^\/[^\s]*$/, 'Use a path on this site, starting with /').nullable().optional(),
+    link: z.string().trim().max(300).regex(/^\/(?![/\\])[^\s\\]*$/, 'Use a path on this site, starting with /').nullable().optional(),
     scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
     /** Set true to send as soon as the announcement is created (still respecting consent and preferences). */
     sendNow: z.boolean().default(false),
@@ -47,6 +47,7 @@ export type AnnouncementCreateInput = z.input<typeof announcementCreateSchema>;
 
 export const announcementListQuerySchema = paginationQuerySchema.extend({
   status: z.enum(ANNOUNCEMENT_STATUSES).optional(),
+  category: z.enum(['announcements', 'marketing']).optional(),
 });
 
 export const notificationAnalyticsQuerySchema = z.object({

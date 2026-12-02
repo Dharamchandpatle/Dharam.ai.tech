@@ -44,17 +44,19 @@ export const notificationAnalytics = {
     return NotificationDelivery.find({ status: 'failed' })
       .sort({ createdAt: -1 })
       .limit(limit)
-      .select('_id category channel lastError attempts createdAt')
-      .lean<{ _id: Types.ObjectId; category: string; channel: string; lastError: string | null; attempts: number; createdAt: Date }[]>()
-      .then((rows) => rows.map((r) => ({ id: String(r._id), category: r.category, channel: r.channel, error: r.lastError, attempts: r.attempts, createdAt: r.createdAt })));
+      .select('_id category channel lastError attempts createdAt message.subject')
+      .lean<{ _id: Types.ObjectId; category: string; channel: string; lastError: string | null; attempts: number; createdAt: Date; message?: { subject?: string } | null }[]>()
+      .then((rows) => rows.map((r) => ({ id: String(r._id), category: r.category, channel: r.channel, error: r.lastError, attempts: r.attempts, createdAt: r.createdAt, retryable: Boolean(r.message?.subject) })));
   },
 
   /** Puts a permanently failed delivery back at the front of the queue. Only failed rows can be retried. */
   async retry(id: string, actor: { id: string; email: string }, now = new Date()) {
-    const row = await NotificationDelivery.findById(id).select('status').lean<{ status: string } | null>();
+    const row = await NotificationDelivery.findById(id).select('status message.subject').lean();
     if (!row) throw ApiError.notFound('Delivery');
     if (row.status !== 'failed') throw ApiError.conflict('Only a failed delivery can be retried.');
-    await NotificationDelivery.updateOne({ _id: id }, { $set: { status: 'queued', attempts: 0, lastError: null, nextAttemptAt: now } });
+    if (!row.message?.subject) throw ApiError.conflict('This failed delivery no longer has a message to retry.');
+    const updated = await NotificationDelivery.updateOne({ _id: id, status: 'failed' }, { $set: { status: 'queued', attempts: 0, lastError: null, nextAttemptAt: now } });
+    if (!updated.matchedCount) throw ApiError.conflict('This delivery is already queued.');
     await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'notification.retry', resource: { type: 'NotificationDelivery', id }, changes: { after: { status: 'queued' } } });
     return { id, status: 'queued' };
   },

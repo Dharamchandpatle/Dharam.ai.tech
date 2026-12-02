@@ -57,6 +57,8 @@ export const JOB_SECTOR_LABELS = labels(JOB_SECTORS, {
 export const JOB_STATUSES = [
   'draft',
   'pending_review',
+  'approved',
+  'rejected',
   'published',
   'expired',
   'closed',
@@ -179,10 +181,15 @@ export const ARTICLE_CATEGORIES = [
   'exam_result',
   'admit_card',
   'company_update',
+  'article',
+  'recruitment_announcement',
+  'internship_update',
+  'placement_update',
+  'platform_announcement',
 ] as const;
 export type ArticleCategory = (typeof ARTICLE_CATEGORIES)[number];
 
-export const CONTENT_STATUSES = ['draft', 'published', 'archived'] as const;
+export const CONTENT_STATUSES = ['draft', 'review', 'approved', 'published', 'archived'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
 
 // ---------- Moderation ----------

@@ -106,7 +106,7 @@ export function JobCard({
           'group relative flex h-full flex-col gap-4 p-5 transition duration-200',
           'hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lift',
           'focus-within:ring-[3px] focus-within:ring-ring/40',
-          job.isFeatured && 'border-accent/60 bg-gradient-to-b from-accent-soft/60 to-card',
+          job.isFeatured && 'border-accent/60',
         )}
       >
         <div className="flex items-start gap-3.5">
@@ -122,7 +122,7 @@ export function JobCard({
               </Link>
             </h3>
             <p className="mt-0.5 flex items-center gap-1 truncate text-sm text-muted-foreground">
-              <span className="truncate">{job.company.name}</span>
+              <Link to={`/companies/${job.company.slug}`} className="relative z-10 truncate rounded-sm outline-none hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/40">{job.company.name}</Link>
               {job.company.isVerified && (
                 <BadgeCheckIcon className="size-4 shrink-0 text-primary" aria-label="Verified company" role="img" />
               )}

@@ -1,17 +1,20 @@
-import type { AdminAuditQuery, AdminStaffRoleInput, AdminStatusChangeInput, AdminUserListQuery } from '@jobsetu/shared';
+import type { AdminAuditQuery, AdminEmployerListQuery, AdminEmployerStatusInput, AdminStaffRoleInput, AdminStatusChangeInput, AdminUserListQuery, AdminUserProfile, StaffInviteInput } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
-import { Admin, AuditLog, Permission, Role, Session, User } from '../models';
+import { AccountActivity, Admin, AuditLog, Employer, JobAlert, Permission, Role, SavedJob, Session, User } from '../models';
 import { ApiError } from '../utils/api-error';
 import { hasPermission } from '../utils/permissions';
 import { buildPagination, skipFor } from '../utils/pagination';
 import { escapeRegex } from '../utils/strings';
 import { recordAudit } from './audit.service';
+import { authService } from './auth.service';
+import { hashPassword } from '../utils/password';
+import { generateOpaqueToken } from '../utils/tokens';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
 
 const SUPER_ADMIN = 'super_admin';
 
 /** Revokes every live refresh session for an account. Used when access is suspended or privileges change. */
-async function revokeSessions(accountModel: 'User' | 'Admin', accountId: Types.ObjectId | string, reason: 'account_suspended' | 'logout_all') {
+async function revokeSessions(accountModel: 'User' | 'Employer' | 'Admin', accountId: Types.ObjectId | string, reason: 'account_suspended' | 'logout_all') {
   await Session.updateMany(
     { account: accountId, accountModel, revokedAt: null },
     { $set: { revokedAt: new Date(), revokedReason: reason } },
@@ -45,12 +48,84 @@ async function activeSuperAdminCount(): Promise<number> {
   return Admin.countDocuments({ role: superRole._id, status: 'active' });
 }
 
+function registrationFilter({ registeredFrom, registeredTo }: Pick<AdminUserListQuery, 'registeredFrom' | 'registeredTo'>) {
+  return registeredFrom || registeredTo ? { createdAt: {
+    ...(registeredFrom && { $gte: new Date(`${registeredFrom}T00:00:00+05:30`) }),
+    ...(registeredTo && { $lt: new Date(Date.parse(`${registeredTo}T00:00:00+05:30`) + 86_400_000) }),
+  } } : {};
+}
+
 export const adminPeopleService = {
+  async inviteStaff(input: StaffInviteInput, actor: StaffActor, context?: RequestContextLite) {
+    if (await Admin.exists({ email: input.email })) throw ApiError.conflict('A staff account already uses this email address.');
+    const role = await Role.findOne({ slug: input.role }).select('_id').lean();
+    if (!role) throw ApiError.badRequest('The selected staff role is unavailable.');
+    const account = await Admin.create({
+      name: input.name, email: input.email, role: role._id, status: 'active', passwordHash: await hashPassword(generateOpaqueToken()),
+    });
+    await recordAudit({
+      actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'staff.invite', resource: { type: 'Admin', id: account._id },
+      changes: { after: { role: input.role } }, context,
+    });
+    await authService.forgotPassword('Admin', account.email);
+    return { id: String(account._id), role: input.role };
+  },
+
+  async listEmployers(query: AdminEmployerListQuery) {
+    const filter: Record<string, unknown> = registrationFilter(query);
+    if (query.status === 'rejected') filter.reviewDecision = 'rejected';
+    else if (query.status) {
+      filter.status = query.status;
+      if (query.status === 'suspended') filter.reviewDecision = { $ne: 'rejected' };
+    }
+    if (query.verified !== undefined) filter.emailVerifiedAt = query.verified ? { $type: 'date' } : null;
+    if (query.q) {
+      const term = new RegExp(escapeRegex(query.q), 'i');
+      filter.$or = [{ name: term }, { email: term }, { companyName: term }];
+    }
+    const [rows, total] = await Promise.all([
+      Employer.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skipFor(query.page, query.limit)).limit(query.limit)
+        .select('name email status companyName emailVerifiedAt lastLoginAt createdAt reviewDecision').lean(),
+      Employer.countDocuments(filter),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: String(row._id), name: row.name, email: row.email, status: row.reviewDecision === 'rejected' ? 'rejected' : row.status, companyName: row.companyName,
+        emailVerified: Boolean(row.emailVerifiedAt), lastLoginAt: row.lastLoginAt, createdAt: row.createdAt,
+      })),
+      pagination: buildPagination(query.page, query.limit, total),
+    };
+  },
+
+  async setEmployerStatus(id: string, input: AdminEmployerStatusInput, actor: StaffActor, context?: RequestContextLite) {
+    const employer = await Employer.findById(id).select('status emailVerifiedAt reviewDecision').lean();
+    if (!employer) throw ApiError.notFound('Employer');
+    const previous = employer.reviewDecision === 'rejected' ? 'rejected' : employer.status;
+    if (previous === input.status) throw ApiError.conflict(`The employer is already ${input.status}.`);
+    if (input.status === 'rejected' && employer.status !== 'pending') throw ApiError.conflict('Only a pending employer application can be rejected.');
+    if (input.status === 'suspended' && employer.status !== 'active') throw ApiError.conflict('Suspend an active employer account or reject a pending application.');
+    if (input.status === 'active' && !employer.emailVerifiedAt) throw ApiError.conflict('The employer must verify their email before account approval.');
+    const status = input.status === 'rejected' ? 'suspended' : input.status;
+    const decision = input.status === 'active' ? 'approved' : input.status === 'rejected' ? 'rejected' : null;
+    const result = await Employer.updateOne({ _id: id, status: employer.status }, { $set: {
+      status, ...(decision && { reviewDecision: decision, reviewedAt: new Date() }),
+      ...(input.status === 'active' && { verifiedAt: new Date(), verifiedBy: actor.id }),
+    } });
+    if (!result.matchedCount) throw ApiError.conflict('The employer account changed. Refresh and try again.');
+    if (status === 'suspended') await revokeSessions('Employer', id, 'account_suspended');
+    const action = { suspended: 'suspend', rejected: 'reject', active: 'approve' }[input.status];
+    await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: `employer.${action}`,
+      resource: { type: 'Employer', id }, changes: { before: { status: previous }, after: { status: input.status } },
+      metadata: { reason: input.reason ?? null }, context });
+    return { id, status: input.status };
+  },
+
   // ---------- users ----------
 
   async listUsers(query: AdminUserListQuery) {
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = registrationFilter(query);
     if (query.status) filter.status = query.status;
+    if (query.verified !== undefined) filter.emailVerifiedAt = query.verified ? { $type: 'date' } : null;
     if (query.q) {
       const re = new RegExp(escapeRegex(query.q), 'i');
       filter.$or = [{ name: re }, { email: re }];
@@ -78,14 +153,72 @@ export const adminPeopleService = {
     };
   },
 
+  async userProfile(id: string): Promise<AdminUserProfile> {
+    const user = await User.findById(id).select('name email status createdAt emailVerifiedAt consent notificationPreferences').lean();
+    if (!user) throw ApiError.notFound('Job seeker');
+    const [savedJobs, alerts, activity] = await Promise.all([
+      SavedJob.countDocuments({ user: id }),
+      JobAlert.find({ user: id }).sort({ createdAt: -1 }).limit(50).select('frequency isActive').lean(),
+      AccountActivity.find({ account: id, accountModel: 'User' }).sort({ createdAt: -1, _id: -1 }).limit(20)
+        .select('type createdAt').lean(),
+    ]);
+    return {
+      id, name: user.name, email: user.email, status: user.status, createdAt: user.createdAt.toISOString(),
+      emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null, savedJobs,
+      jobAlerts: alerts.map((alert) => ({ frequency: alert.frequency, active: alert.isActive })),
+      consent: {
+        marketingEmails: user.consent?.marketingEmails ?? false, personalization: user.consent?.personalization ?? true,
+        analytics: user.consent?.analytics ?? false,
+      },
+      emailPreferences: {
+        jobAlerts: user.notificationPreferences?.email?.jobAlerts ?? true,
+        deadlineReminders: user.notificationPreferences?.email?.deadlineReminders ?? true,
+        productUpdates: user.notificationPreferences?.email?.productUpdates ?? false,
+      },
+      activity: activity.map((event) => ({ id: String(event._id), type: event.type, at: event.createdAt.toISOString() })),
+    };
+  },
+
+  async userSupport(id: string, action: 'revoke_sessions' | 'password_reset' | 'withdraw_marketing', actor: StaffActor, context?: RequestContextLite) {
+    const user = await User.findById(id).select('email status').lean();
+    if (!user) throw ApiError.notFound('Job seeker');
+    if (action === 'password_reset') {
+      if (user.status === 'suspended') throw ApiError.conflict('Reactivate this account before requesting a password reset.');
+      await authService.forgotPassword('User', user.email);
+    } else if (action === 'revoke_sessions') {
+      await User.updateOne({ _id: user._id }, { $inc: { credentialVersion: 1 } });
+      await revokeSessions('User', user._id, 'logout_all');
+    } else {
+      await User.updateOne({ _id: user._id }, { $set: {
+        'consent.marketingEmails': false, 'consent.updatedAt': new Date(),
+        'notificationPreferences.email.productUpdates': false, 'notificationSettings.categories.marketing': false,
+        'notificationSettings.categories.newsletter': false,
+      } });
+    }
+    await recordAudit({
+      actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: `user.${action}`,
+      resource: { type: 'User', id: user._id }, context,
+    });
+    return { ok: true };
+  },
+
+  async exportUserProfile(id: string, actor: StaffActor, context?: RequestContextLite) {
+    const profile = await this.userProfile(id);
+    await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'user.export',
+      resource: { type: 'User', id }, context });
+    return profile;
+  },
+
   /** Suspends or reactivates a job seeker. A suspension ends every session on the spot and blocks new sign-ins. */
   async setUserStatus(id: string, input: AdminStatusChangeInput, actor: StaffActor, context?: RequestContextLite) {
     const user = await User.findById(id);
     if (!user) throw ApiError.notFound('User');
+    if (input.status === 'suspended' && !input.reason) throw ApiError.badRequest('Give a reason for suspension.');
     if (user.status === input.status) throw ApiError.conflict(`This account is already ${input.status}.`);
     const before = user.status;
-    user.status = input.status;
-    await user.save();
+    const result = await User.updateOne({ _id: user._id, status: before }, { $set: { status: input.status },
+      ...(input.status === 'suspended' && { $inc: { credentialVersion: 1 } }) });
+    if (!result.matchedCount) throw ApiError.conflict('The account status changed. Refresh and try again.');
     if (input.status === 'suspended') await revokeSessions('User', user._id, 'account_suspended');
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },

@@ -12,5 +12,5 @@ export function useAdminPerms() {
     if (perms.includes('*:manage') || perms.includes(permission)) return true;
     return perms.includes(`${permission.split(':')[0]}:manage`);
   };
-  return { perms, can, loading: me.isPending, roleSlug: me.data?.roleSlug ?? null };
+  return { perms, can, loading: me.isPending, error: me.isError, roleSlug: me.data?.roleSlug ?? null };
 }

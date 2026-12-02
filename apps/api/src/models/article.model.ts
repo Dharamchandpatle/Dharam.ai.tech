@@ -16,7 +16,11 @@ const articleSchema = new Schema(
     excerpt: { type: String, trim: true, maxlength: 300, default: null },
     /** Sanitised HTML/Markdown body. */
     content: { type: String, required: true, maxlength: 100_000 },
+    bodyFormat: { type: String, enum: ['plain', 'markdown'], default: 'plain' },
     coverImage: { type: mediaSchema, default: null },
+    coverAlt: { type: String, maxlength: 200, default: '' },
+    authorName: { type: String, maxlength: 80, default: null },
+    officialSourceUrl: { type: String, maxlength: 500, default: null },
     category: { type: String, enum: ARTICLE_CATEGORIES, required: true },
     tags: [{ type: String, trim: true, lowercase: true, maxlength: 40 }],
     status: { type: String, enum: CONTENT_STATUSES, default: 'draft' },
@@ -34,13 +38,15 @@ const articleSchema = new Schema(
           noindex: { type: Boolean, default: false },
           /** Preferred address when the same article is published elsewhere. */
           canonicalUrl: { type: String, trim: true, maxlength: 500, default: null },
+          socialImage: { type: String, trim: true, maxlength: 500, default: null },
         },
         { _id: false },
       ),
       default: null,
     },
+    revisions: { type: [new Schema({ at: { type: Date, required: true }, value: Schema.Types.Mixed })], default: [] },
   },
-  baseSchemaOptions,
+  { ...baseSchemaOptions, optimisticConcurrency: true },
 );
 
 articleSchema.plugin(softDeletePlugin);

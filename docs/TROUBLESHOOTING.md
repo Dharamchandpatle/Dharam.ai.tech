@@ -115,7 +115,7 @@ Deletion is soft, and the public job page answers as gone. Sitemaps refresh with
 Open the import run and its error CSV. Rows that fail validation are rejected with a reason, and possible duplicates are flagged for review rather than created silently. See `docs/JOB_IMPORT.md` for the rules.
 
 ### Seed or demo data appears in production
-It should not be possible: `db:seed` refuses to run in production, and the production bootstrap creates no companies, jobs or articles. If you see demo companies or jobs, the database was seeded from a development environment. Restore a clean backup or remove the records by id, then record the incident.
+The seed command blocks `--demo` and `--reset` in production. The default seed and bootstrap create no companies, jobs or articles. If you see demo companies or jobs, check whether a development environment was connected to the production database. Restore a clean backup or remove the records by id, then record the incident.
 
 ---
 
@@ -141,7 +141,7 @@ The in-memory database is downloading its binary on first use. Wait, then retry.
 Run `npm install` at the repository root. The workspaces share `packages/shared`; a stale build of it can cause confusing errors.
 
 ### `npm run db:bootstrap` in development does nothing with the super admin
-`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` must be set in `apps/api/.env` or in the shell. The development seed (`npm run db:seed`) also reads them.
+Set `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` and `MONGODB_IN_MEMORY=false` in the ignored `apps/api/.env` or the API's environment. `npm run db:seed` checks the persistent connection and returns a failure if it cannot provision the configured account.
 
 ---
 

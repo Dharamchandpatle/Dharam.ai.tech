@@ -9,6 +9,8 @@ export interface AccessTokenPayload {
   kind: Exclude<ActorModel, 'System'>;
   /** Permission keys (staff only), embedded to avoid a DB hit per request. */
   perms?: string[];
+  staffCredentialVersion?: number;
+  userCredentialVersion?: number;
 }
 
 const ISSUER = 'jobsetu';
@@ -28,8 +30,8 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
   }) as AccessTokenPayload & jwt.JwtPayload;
 }
 
-export function signRefreshToken(sub: string, kind: AccessTokenPayload['kind'], tokenId: string) {
-  return jwt.sign({ sub, kind, jti: tokenId }, env.JWT_REFRESH_SECRET, {
+export function signRefreshToken(sub: string, kind: AccessTokenPayload['kind'], tokenId: string, staffCredentialVersion?: number, userCredentialVersion?: number) {
+  return jwt.sign({ sub, kind, jti: tokenId, staffCredentialVersion, userCredentialVersion }, env.JWT_REFRESH_SECRET, {
     expiresIn: env.JWT_REFRESH_TTL as SignOptions['expiresIn'],
     issuer: ISSUER,
     algorithm: 'HS256',
@@ -40,6 +42,8 @@ export interface RefreshTokenPayload {
   sub: string;
   kind: AccessTokenPayload['kind'];
   jti: string;
+  staffCredentialVersion?: number;
+  userCredentialVersion?: number;
 }
 
 export function verifyRefreshToken(token: string): RefreshTokenPayload {

@@ -1,12 +1,11 @@
-import type { Series } from '@/services/admin.service';
-
-type SeriesKey = 'jobsPublished' | 'registrations' | 'views' | 'applyClicks';
+type SeriesKey = 'jobsPublished' | 'registrations' | 'views' | 'applyClicks' | 'pageOpens';
 
 const COLORS: Record<SeriesKey, string> = {
-  jobsPublished: 'var(--color-primary, #2563eb)',
-  registrations: '#16a34a',
-  views: '#7c3aed',
-  applyClicks: '#ea580c',
+  jobsPublished: 'var(--chart-1)',
+  registrations: 'var(--chart-2)',
+  views: 'var(--chart-3)',
+  applyClicks: 'var(--chart-4)',
+  pageOpens: 'var(--chart-1)',
 };
 
 const LABELS: Record<SeriesKey, string> = {
@@ -14,13 +13,18 @@ const LABELS: Record<SeriesKey, string> = {
   registrations: 'New registrations',
   views: 'Job views',
   applyClicks: 'Apply clicks',
+  pageOpens: 'Page opens',
 };
 
 /**
  * Line chart drawn in SVG, one line per selected series, with a text summary for screen readers. No chart library:
  * the admin console ships with no extra runtime dependency for it.
  */
-export function SeriesChart({ data, keys }: { data: Series[]; keys: SeriesKey[] }) {
+export function SeriesChart<K extends SeriesKey>({ data, keys, label = 'Daily trend' }: {
+  data: (Record<K, number> & { date: string })[];
+  keys: K[];
+  label?: string;
+}) {
   const W = 720;
   const H = 240;
   const P = { l: 44, r: 12, t: 12, b: 28 };
@@ -35,7 +39,7 @@ export function SeriesChart({ data, keys }: { data: Series[]; keys: SeriesKey[] 
 
   return (
     <figure className="space-y-2">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Daily trend. ${summary}`} className="h-64 w-full">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}. ${summary}`} className="h-48 w-full sm:h-64">
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={P.l} x2={W - P.r} y1={y(max * t)} y2={y(max * t)} stroke="currentColor" strokeOpacity={0.12} />
@@ -44,11 +48,13 @@ export function SeriesChart({ data, keys }: { data: Series[]; keys: SeriesKey[] 
             </text>
           </g>
         ))}
-        {keys.map((k) => (
+        {keys.map((k) => data.length === 1 && data[0] ? (
+          <circle key={k} cx={x(0)} cy={y(data[0][k])} r={3} style={{ fill: COLORS[k] }} />
+        ) : (
           <polyline
             key={k}
             fill="none"
-            stroke={COLORS[k]}
+            style={{ stroke: COLORS[k] }}
             strokeWidth={2}
             strokeLinejoin="round"
             points={data.map((d, i) => `${x(i)},${y(d[k])}`).join(' ')}
@@ -59,7 +65,7 @@ export function SeriesChart({ data, keys }: { data: Series[]; keys: SeriesKey[] 
             {first}
           </text>
         )}
-        {last && (
+        {last && last !== first && (
           <text x={W - P.r} y={H - 8} textAnchor="end" className="fill-muted-foreground text-[10px]">
             {last}
           </text>

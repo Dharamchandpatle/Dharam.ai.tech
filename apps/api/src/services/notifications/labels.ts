@@ -9,4 +9,5 @@ export const CATEGORY_LABEL: Record<NotificationCategory, string> = {
   account_security: 'account and security',
   announcements: 'platform announcement',
   marketing: 'offers and updates',
+  newsletter: 'weekly jobs digest',
 };

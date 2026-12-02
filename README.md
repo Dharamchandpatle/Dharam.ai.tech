@@ -42,7 +42,8 @@ With `MONGODB_IN_MEMORY=true` (the default in `.env.example`), the API starts an
 | `npm run verify` | Typecheck, lint, tests, build and route-link check, in that order |
 | `npm run routes:check` | Fails when an internal link points at an unregistered route |
 | `npm run db:bootstrap` | **Production-safe setup**: roles, default settings, taxonomy and the first super admin. Creates no demo content. See [DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md#7-first-super-admin) |
-| `npm run db:seed [-- --reset]` | Development fixtures (demo companies, jobs, articles). Refuses to run in production |
+| `npm run db:seed` | Provision the first Super Admin in the API's persistent database. Supports explicit password rotation and staff promotion. See [SUPER_ADMIN_SETUP.md](docs/SUPER_ADMIN_SETUP.md) |
+| `npm run db:seed -- --demo` | Fictional companies, jobs and articles for a persistent development database. `--reset` replaces the catalog fixtures. |
 | `npm run db:indexes` | Sync MongoDB indexes (run on every deploy) |
 | `npm run db:backup` / `db:restore -- <file> --confirm` | Backup and restore with `mongodump` / `mongorestore` |
 | `npm run health` | End-to-end smoke check (`API_URL`, `WEB_URL` override the targets) |
@@ -60,6 +61,7 @@ Each environment has its own variables. Full lists and where each value is set: 
 | Document | Covers |
 |---|---|
 | [DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) | Atlas, Render, Vercel, Resend, domains, environment variables, first Super Admin |
+| [SUPER_ADMIN_SETUP.md](docs/SUPER_ADMIN_SETUP.md) | Initial Super Admin: variables, bootstrap, staff sign-in, password reset and recovery |
 | [ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md) | Every admin module, role, permission, and approval flow |
 | [EMPLOYER_GUIDE.md](docs/EMPLOYER_GUIDE.md) | Employer registration, company verification, job submission |
 | [API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | Endpoints, envelopes, errors, authentication |

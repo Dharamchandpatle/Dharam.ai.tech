@@ -1,5 +1,6 @@
 import { Schema, model, type HydratedDocument, type InferSchemaType, type Model } from 'mongoose';
 import {
+  mediaLinkSchema,
   ACTOR_MODELS,
   APPLY_METHODS,
   EDUCATION_LEVELS,
@@ -170,7 +171,7 @@ const jobSchema = new Schema(
       ),
       default: () => ({}),
     },
-    /** Scheduled publishing: a draft with publishAt is published automatically when that time arrives. */
+    /** Drafts and approved jobs can be published automatically when their scheduled time arrives. */
     publishAt: { type: Date, default: null },
     archivedAt: { type: Date, default: null },
     createdBy: {
@@ -201,6 +202,7 @@ const jobSchema = new Schema(
         {
           metaTitle: { type: String, trim: true, maxlength: 70, default: null },
           metaDescription: { type: String, trim: true, maxlength: 170, default: null },
+          socialImage: { type: String, validate: (value: string | null) => value === null || mediaLinkSchema.safeParse(value).success, default: null },
         },
         { _id: false },
       ),
@@ -214,10 +216,11 @@ jobSchema.plugin(softDeletePlugin);
 
 // Cross-field rules that per-path validators cannot express.
 jobSchema.pre('validate', function (this: JobDocument) {
-  if (this.applyMethod === 'external' && !this.applyUrl) {
+  const staffDraft = this.createdBy?.kind === 'Admin' && this.source === 'admin' && this.status !== 'published' && this.publishAt == null;
+  if (!staffDraft && this.applyMethod === 'external' && !this.applyUrl) {
     this.invalidate('applyUrl', 'applyUrl is required when applyMethod is "external"');
   }
-  if (this.applyMethod === 'email' && !this.applyEmail) {
+  if (!staffDraft && this.applyMethod === 'email' && !this.applyEmail) {
     this.invalidate('applyEmail', 'applyEmail is required when applyMethod is "email"');
   }
   const exp = this.experience;

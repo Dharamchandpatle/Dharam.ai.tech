@@ -10,7 +10,7 @@ mongoose.set('autoIndex', env.MONGODB_AUTO_INDEX);
 
 mongoose.connection.on('connected', () => logger.info('MongoDB connected'));
 mongoose.connection.on('disconnected', () => logger.warn('MongoDB disconnected'));
-mongoose.connection.on('error', (err) => logger.error({ err }, 'MongoDB connection error'));
+mongoose.connection.on('error', (err: Error) => logger.error({ errorType: err.name }, 'MongoDB connection error'));
 
 async function resolveUri(): Promise<{ uri: string; inMemory: boolean }> {
   if (env.MONGODB_IN_MEMORY) {
@@ -27,7 +27,7 @@ async function resolveUri(): Promise<{ uri: string; inMemory: boolean }> {
   return { uri: env.MONGODB_URI, inMemory: false };
 }
 
-export async function connectDatabase(): Promise<{ inMemory: boolean }> {
+export async function connectDatabase(): Promise<{ inMemory: boolean; databaseName: string }> {
   const { uri, inMemory } = await resolveUri();
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 10_000,
@@ -35,7 +35,7 @@ export async function connectDatabase(): Promise<{ inMemory: boolean }> {
     appName: env.SERVICE_NAME,
   });
   if (inMemory) logger.warn('Using in-memory MongoDB — data is discarded on restart');
-  return { inMemory };
+  return { inMemory, databaseName: mongoose.connection.name };
 }
 
 export async function disconnectDatabase(): Promise<void> {

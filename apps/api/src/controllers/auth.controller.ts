@@ -137,7 +137,7 @@ export const authController = {
     if (access) {
       try {
         const payload = verifyAccessToken(access);
-        return sendSuccess(res, { account: await authService.me(payload.kind, payload.sub) });
+        return sendSuccess(res, { account: await authService.me(payload.kind, payload.sub, payload.staffCredentialVersion, payload.userCredentialVersion) });
       } catch {
         // fall through to refresh
       }
@@ -184,7 +184,7 @@ export const authController = {
   async me(req: Request, res: Response) {
     const auth = requireAuthPayload(req);
     res.setHeader('Cache-Control', 'no-store');
-    sendSuccess(res, { account: await authService.me(auth.kind, auth.sub) });
+    sendSuccess(res, { account: await authService.me(auth.kind, auth.sub, auth.staffCredentialVersion, auth.userCredentialVersion) });
   },
 
   async updateMe(req: Request, res: Response) {

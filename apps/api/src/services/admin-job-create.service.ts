@@ -8,25 +8,37 @@ import { buildSearchText } from './job-search-text';
 import { dedupeKeysForJob } from './import/job-keys';
 import { startOfTodayIST } from '../repositories/job.repository';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
+import { assertJobSlugAvailable } from './seo/redirects';
+import { env } from '../config/env';
 
 /**
  * Manual job creation by an administrator. The job is recorded with source "admin", is never staff-verified by default,
  * and is checked for duplicates before it is saved. A listing can be saved as a draft, scheduled, or published now.
  */
 export async function createJobManually(input: AdminJobCreateOutput, actor: StaffActor, context?: RequestContextLite) {
+  if (env.REQUIRE_STAFF_JOB_REVIEW && (input.publishNow || input.publishAt)) throw ApiError.conflict('Save the job as a draft and complete review before publication.');
   const company = await Company.findById(input.companyId).select('name').lean<{ name: string } | null>();
   if (!company) throw ApiError.badRequest('The company does not exist.');
-  if (input.categoryId && !(await Category.exists({ _id: input.categoryId }))) throw ApiError.badRequest('The category does not exist.');
+  const slug = input.slug ?? newJobSlug(input.title, company.name);
+  assertJobSlugAvailable(slug);
+  const category = input.categoryId ? await Category.findOne({ _id: input.categoryId, isActive: true }).select('name').lean() : null;
+  if (input.categoryId && !category) throw ApiError.badRequest('Choose an active job category.');
   const locationDocs = input.locationIds.length
     ? await Location.find({ _id: { $in: input.locationIds } }).select('_id').lean<{ _id: Types.ObjectId }[]>()
     : [];
   const skillDocs = input.skillIds.length ? await Skill.find({ _id: { $in: input.skillIds } }).select('_id').lean<{ _id: Types.ObjectId }[]>() : [];
+  if (locationDocs.length !== new Set(input.locationIds).size || skillDocs.length !== new Set(input.skillIds).size) {
+    throw ApiError.badRequest('Choose available locations and skills.');
+  }
 
   const lastDate = input.lastDateToApply ? new Date(input.lastDateToApply) : null;
   if (lastDate && lastDate < startOfTodayIST() && input.publishNow) {
     throw ApiError.conflict('The application deadline has already passed, so the listing cannot be published now. Set a future deadline or save it as a draft.');
   }
   const publishAt = input.publishAt ? new Date(input.publishAt) : null;
+  if (publishAt && (input.publishNow || publishAt <= new Date())) throw ApiError.conflict('Choose a future publishing time or publish now.');
+  if (publishAt && lastDate && lastDate < startOfTodayIST(publishAt)) throw ApiError.conflict('The job would have expired by its publishing date.');
+  if ((publishAt || input.publishNow) && !input.applyUrl && !input.applyEmail) throw ApiError.badRequest('Add an application URL or email before publishing.');
   // Published now, or a draft (which the scheduler publishes when publishAt arrives).
   const status = input.publishNow ? 'published' : 'draft';
 
@@ -45,7 +57,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
   const skillNames = await Skill.find({ _id: { $in: skillDocs.map((s) => s._id) } }).select('name').lean<{ name: string }[]>();
   const job = await Job.create({
     title: input.title,
-    slug: newJobSlug(input.title, company.name),
+    slug,
     company: input.companyId,
     companyName: company.name,
     category: input.categoryId,
@@ -56,6 +68,9 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
     experienceLevel: input.experienceLevel,
     sector: input.sector,
     description: input.description,
+    experience: input.experience, salary: input.salary, openings: input.openings, batches: input.batches,
+    educationLevels: input.educationLevels, responsibilities: input.responsibilities, requirements: input.requirements,
+    qualifications: input.qualifications, benefits: input.benefits, seo: input.seo,
     applyMethod: input.applyUrl ? 'external' : 'email',
     applyUrl: input.applyUrl,
     applyEmail: input.applyEmail,
@@ -72,7 +87,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
       sourceId: null,
       sourceName: 'Admin entry',
       sourceIdentifier: null,
-      sourceUrl: null,
+      sourceUrl: input.officialSourceUrl ?? null,
       importedAt: null,
       lastSeenInSourceAt: null,
       editedBy: actor.id,
@@ -84,7 +99,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
     searchText: buildSearchText({
       title: input.title,
       companyName: company.name,
-      categoryName: null,
+      categoryName: category?.name ?? null,
       skillNames: skillNames.map((s) => s.name),
       locationNames: locationNames.map((l) => l.name),
       tags: [],

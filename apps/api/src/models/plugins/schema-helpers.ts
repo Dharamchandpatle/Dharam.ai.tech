@@ -1,4 +1,5 @@
 import { Schema, type SchemaOptions } from 'mongoose';
+import { mediaPathSchema } from '@jobsetu/shared';
 
 /** Defaults for every collection: timestamps, `id` virtual, no `__v` in JSON. */
 export const baseSchemaOptions = {
@@ -46,10 +47,10 @@ export const urlField = (required = false) =>
     ...(required ? { required: true } : { default: null }),
   }) as const;
 
-/** Cloudinary asset reference — `publicId` is needed to delete/replace the asset. */
+/** Managed or external image reference. */
 export const mediaSchema = new Schema(
   {
-    url: { type: String, required: true, match: HTTP_URL_REGEX },
+    url: { type: String, required: true, validate: (value: string) => HTTP_URL_REGEX.test(value) || mediaPathSchema.safeParse(value).success },
     publicId: { type: String, required: true },
   },
   { _id: false },

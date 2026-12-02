@@ -1,199 +1,194 @@
-import {
-  BarChart3Icon,
-  BriefcaseIcon,
-  ChevronLeftIcon,
-  ClipboardCheckIcon,
-  HistoryIcon,
-  LogOutIcon,
-  MenuIcon,
-  MonitorIcon,
-  MoonIcon,
-  NewspaperIcon,
-  SearchIcon,
-  ShieldIcon,
-  SunIcon,
-  UsersIcon,
-} from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { Suspense, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { ChevronDownIcon, LogOutIcon, MenuIcon, MonitorIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SearchIcon, ShieldIcon, SunIcon } from 'lucide-react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router';
+import { ADMIN_ACTIONS, ADMIN_GROUPS, ADMIN_HEADER_LINKS, matchAdminLink, type AdminLink } from '@/components/admin/admin-navigation';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/form-controls';
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/contexts/theme-context';
-import { adminService, type StaffMe } from '@/services/admin.service';
+import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { cn } from '@/lib/utils';
+import { AdminToasts } from './admin-toast';
 
-/** Sidebar entries. `perm` only decides whether the entry is shown; the API enforces the permission itself. */
-const NAV = [
-  { to: '/admin', label: 'Dashboard', icon: BarChart3Icon, end: true, perm: 'analytics:read' },
-  { to: '/admin/jobs', label: 'Jobs', icon: BriefcaseIcon, perm: 'job:read' },
-  { to: '/admin/review', label: 'Review queue', icon: ClipboardCheckIcon, perm: 'submission:read' },
-  { to: '/admin/articles', label: 'Articles', icon: NewspaperIcon, perm: 'article:read' },
-  { to: '/admin/seo', label: 'SEO', icon: SearchIcon, perm: 'setting:read' },
-  { to: '/admin/people', label: 'People & access', icon: UsersIcon, perm: 'user:read' },
-  { to: '/admin/audit', label: 'Audit log', icon: HistoryIcon, perm: 'audit_log:read' },
-] as const;
-
-/** Every admin page must be reachable from one of these. Used for the breadcrumb label. */
-const SECTION_LABEL: Record<string, string> = {
-  '/admin': 'Dashboard',
-  '/admin/jobs': 'Jobs',
-  '/admin/review': 'Review queue',
-  '/admin/articles': 'Articles',
-  '/admin/seo': 'SEO',
-  '/admin/people': 'People & access',
-  '/admin/audit': 'Audit log',
+const SIDEBAR_KEY = 'jobsetu-admin-sidebar';
+const isCollapsed = () => {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; }
+  catch { return false; }
 };
-
-export function visibleNav(perms: string[] | undefined) {
-  const granted = new Set(perms ?? []);
-  const has = (p: string) => granted.has('*:manage') || granted.has(p) || granted.has(`${p.split(':')[0]}:manage`);
-  return NAV.filter((n) => has(n.perm));
-}
 
 export function AdminShell() {
   const { account, signOut } = useAuth();
+  const { can, loading, error } = useAdminPerms();
   const navigate = useNavigate();
-  const location = useLocation();
+  const { pathname, search } = useLocation();
   const { theme, setTheme } = useTheme();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(isCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const me = useQuery({ queryKey: ['admin', 'me'], queryFn: () => adminService.me(), staleTime: 60_000 });
-  const nav = visibleNav((me.data as StaffMe | undefined)?.perms);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [term, setTerm] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const section = Object.keys(SECTION_LABEL)
-    .filter((p) => location.pathname === p || (p !== '/admin' && location.pathname.startsWith(`${p}/`)))
-    .sort((a, b) => b.length - a.length)[0];
-  const crumbs: { label: string; to?: string }[] = [{ label: 'Admin', to: '/admin' }];
-  if (section && section !== '/admin') crumbs.push({ label: SECTION_LABEL[section]!, to: section });
-  else crumbs.push({ label: 'Dashboard' });
+  const groups = ADMIN_GROUPS.map((group) => ({ ...group, links: group.links.filter((item) => can(item.permission)) })).filter((group) => group.links.length > 0);
+  const allLinks = groups.flatMap((group) => group.links);
+  const active = allLinks.map((item) => ({ item, rank: matchAdminLink(item, pathname, search) }))
+    .filter((candidate) => candidate.rank >= 0).sort((a, b) => b.rank - a.rank)[0]?.item;
+  const searchTerm = term.trim().toLowerCase();
+  const matchResults = [...allLinks, ...ADMIN_ACTIONS.filter((item) => can(item.permission))]
+    .filter((item, index, entries) => entries.findIndex(({ to }) => to === item.to) === index)
+    .filter((item) => item.label.toLowerCase().includes(searchTerm));
+  const recordLinks = searchTerm ? [
+    { label: 'Search job records', to: `/admin/jobs?q=${encodeURIComponent(term.trim().slice(0, 100))}`, permission: 'job:read' },
+    { label: 'Search companies', to: `/admin/companies?q=${encodeURIComponent(term.trim().slice(0, 80))}`, permission: 'company:read' },
+    { label: 'Search job seekers', to: `/admin/people?q=${encodeURIComponent(term.trim().slice(0, 100))}`, permission: 'user:read' },
+  ].filter((item) => can(item.permission)) : [];
 
-  const cycleTheme = () => setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light');
-  const ThemeIcon = theme === 'dark' ? MoonIcon : theme === 'system' ? MonitorIcon : SunIcon;
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
 
-  const onSignOut = async () => {
-    await signOut();
-    navigate('/admin/login', { replace: true });
-  };
+  function toggleSidebar() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { localStorage.setItem(SIDEBAR_KEY, next ? 'collapsed' : 'expanded'); }
+    catch { /* Sidebar remains usable without browser storage. */ }
+  }
+
+  function navigation(compact: boolean) {
+    return (
+      <nav aria-label="Console modules" className="space-y-2 p-2">
+        {groups.map(({ label, icon: Icon, links }, index) => {
+          const open = expanded[label] ?? (index === 0 || links.includes(active!));
+          return (
+            <section key={label}>
+              {compact ? (
+                <Link to={links[0]!.to} title={label} aria-label={label} className="mx-auto flex size-10 items-center justify-center rounded-lg hover:bg-secondary">
+                  <Icon className="size-5" aria-hidden />
+                </Link>
+              ) : (
+                <>
+                  <button type="button" aria-expanded={open} onClick={() => setExpanded((previous) => ({ ...previous, [label]: !open }))}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-secondary">
+                    <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1">{label}</span>
+                    <ChevronDownIcon className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', !open && '-rotate-90')} aria-hidden />
+                  </button>
+                  {open && <ul className="ml-5 space-y-0.5 border-l border-border pl-2">
+                    {links.map((item) => <li key={item.label}>
+                      <Link to={item.to} aria-current={item === active ? 'page' : undefined} onClick={() => setMobileOpen(false)}
+                        className={cn('block rounded-lg px-3 py-2 text-sm', item === active ? 'bg-primary/15 font-semibold text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground')}>
+                        {item.label}
+                      </Link>
+                    </li>)}
+                  </ul>}
+                </>
+              )}
+            </section>
+          );
+        })}
+        {loading && <Skeleton className="mx-2 h-24" />}
+        {error && <p className="p-2 text-sm text-destructive" role="alert">Could not load staff permissions.</p>}
+      </nav>
+    );
+  }
+
+  function onSearchLink(item: AdminLink) {
+    setSearchOpen(false);
+    setTerm('');
+    navigate(item.to);
+  }
+
+  const themeIcon = theme === 'dark' ? MoonIcon : theme === 'system' ? MonitorIcon : SunIcon;
+  const ThemeIcon = themeIcon;
+  const notifications = ADMIN_HEADER_LINKS.notifications;
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <a href="#admin-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2">
-        Skip to content
-      </a>
-      <div className="flex min-h-dvh">
-        <aside
-          aria-label="Admin navigation"
-          className={cn(
-            'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200',
-            collapsed ? 'w-16' : 'w-60',
-            mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
-          )}
-        >
-          <div className="flex h-14 items-center justify-between gap-2 border-b border-border px-3">
-            <Link to="/admin" className={cn('flex items-center gap-2 font-semibold', collapsed && 'lg:sr-only')}>
-              <ShieldIcon className="size-5 text-primary" aria-hidden /> Admin console
-            </Link>
-            <button
-              type="button"
-              onClick={() => setCollapsed((v) => !v)}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden rounded-md p-1.5 text-muted-foreground hover:bg-secondary lg:inline-flex"
-            >
-              <ChevronLeftIcon className={cn('size-4 transition-transform', collapsed && 'rotate-180')} />
-            </button>
-          </div>
-          <nav className="flex-1 overflow-y-auto p-2">
-            <ul className="space-y-1">
-              {nav.map(({ to, label, icon: Icon, ...rest }) => (
-                <li key={to}>
-                  <NavLink
-                    to={to}
-                    end={'end' in rest ? rest.end : false}
-                    onClick={() => setMobileOpen(false)}
-                    title={collapsed ? label : undefined}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                        isActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-                        collapsed && 'lg:justify-center lg:px-2',
-                      )
-                    }
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden />
-                    <span className={cn(collapsed && 'lg:sr-only')}>{label}</span>
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-            {me.isError && <p className="px-3 pt-4 text-xs text-destructive">Could not load your permissions. Refresh the page.</p>}
-          </nav>
-          <div className={cn('border-t border-border p-3 text-xs text-muted-foreground', collapsed && 'lg:hidden')}>
-            <p className="truncate font-medium text-foreground">{account?.name}</p>
-            <p className="truncate">{account?.role?.name ?? 'Staff'}</p>
-          </div>
-        </aside>
-
-        {mobileOpen && <button type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/30 lg:hidden" onClick={() => setMobileOpen(false)} />}
-
-        <div className={cn('flex min-w-0 flex-1 flex-col transition-[padding] duration-200', collapsed ? 'lg:pl-16' : 'lg:pl-60')}>
-          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur">
-            <div className="flex min-w-0 items-center gap-3">
-              <button type="button" onClick={() => setMobileOpen(true)} aria-label="Open navigation" className="rounded-md p-1.5 hover:bg-secondary lg:hidden">
-                <MenuIcon className="size-5" />
-              </button>
-              <nav aria-label="Breadcrumb" className="truncate text-sm text-muted-foreground">
-                <ol className="flex items-center gap-1.5">
-                  {crumbs.map((c, i) => (
-                    <li key={c.label} className="flex items-center gap-1.5">
-                      {i > 0 && <span aria-hidden>/</span>}
-                      {c.to && i < crumbs.length - 1 ? <Link to={c.to} className="hover:text-foreground">{c.label}</Link> : <span aria-current="page" className="font-medium text-foreground">{c.label}</span>}
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={cycleTheme} aria-label={`Theme: ${theme}. Change theme`}>
-                <ThemeIcon className="size-4" aria-hidden /> <span className="hidden sm:inline">{theme}</span>
-              </Button>
-              <details className="relative">
-                <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-secondary">
-                  <span className="grid size-7 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary" aria-hidden>
-                    {account?.name?.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="hidden max-w-[10rem] truncate sm:inline">{account?.name}</span>
-                </summary>
-                <div className="absolute right-0 z-30 mt-2 w-56 rounded-md border border-border bg-card p-2 text-sm shadow-md">
-                  <p className="truncate px-2 py-1 text-xs text-muted-foreground">{account?.email}</p>
-                  <p className="px-2 pb-2 text-xs text-muted-foreground">Role: {account?.role?.name ?? 'Staff'}</p>
-                  <button type="button" onClick={onSignOut} className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-secondary">
-                    <LogOutIcon className="size-4" aria-hidden /> Sign out
-                  </button>
-                </div>
-              </details>
-            </div>
-          </header>
-          <main id="admin-main" className="min-w-0 flex-1 p-4 sm:p-6">
-            <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading…</p>}>
-              <Outlet />
-            </Suspense>
-          </main>
+    <div className="admin-workspace flex min-h-dvh bg-background text-foreground">
+      <a href="#admin-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:p-3">Skip to content</a>
+      <aside aria-label="Admin sidebar" className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200 motion-reduce:transition-none lg:flex', collapsed ? 'w-16' : 'w-64')}>
+        <div className={cn('flex h-16 shrink-0 items-center justify-between gap-1 border-b border-border px-3', collapsed && 'justify-center')}>
+          {!collapsed && <Link to="/admin" className="flex min-w-0 items-center gap-2 font-semibold"><ShieldIcon className="size-5 shrink-0 text-primary" aria-hidden /> JobSetu Admin</Link>}
+          <Button variant="ghost" size="icon" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
+            {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+          </Button>
         </div>
+        <div className="flex-1 overflow-y-auto">{navigation(collapsed)}</div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex min-h-16 min-w-0 items-center justify-between gap-2 border-b border-border bg-card px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+              <SheetTrigger asChild><Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation"><MenuIcon /></Button></SheetTrigger>
+              <SheetContent className="admin-workspace bg-card text-foreground" title="JobSetu Admin">{navigation(false)}</SheetContent>
+            </Sheet>
+            <nav aria-label="Breadcrumb" className="min-w-0 truncate text-sm text-muted-foreground">
+              <Link to="/admin" className="hidden hover:underline sm:inline">Admin</Link>
+              <span aria-hidden className="mx-2 hidden sm:inline">/</span>
+              <span aria-current="page" className="font-medium text-foreground">{active?.label ?? (pathname === '/admin' ? 'Dashboard' : 'Console')}</span>
+            </nav>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
+            <Sheet open={searchOpen} onOpenChange={setSearchOpen}>
+              <SheetTrigger asChild><Button variant="ghost" size="sm" aria-label="Search admin"><SearchIcon /><span className="hidden md:inline">Search admin</span></Button></SheetTrigger>
+              <SheetContent side="right" className="admin-workspace text-foreground" title="Search admin">
+                <div className="space-y-3 p-4">
+                  <Input type="search" aria-label="Search modules and records" placeholder="Modules, actions, jobs or companies" maxLength={100} value={term} onChange={(event) => setTerm(event.target.value)} />
+                  <ul className="space-y-1">{[...recordLinks, ...matchResults].map((item) => <li key={item.to}>
+                    <button type="button" className="w-full rounded-md p-2 text-left text-sm hover:bg-secondary" onClick={() => onSearchLink(item)}>{item.label}</button>
+                  </li>)}</ul>
+                  {matchResults.length === 0 && recordLinks.length === 0 && <p className="text-sm text-muted-foreground">No matching modules.</p>}
+                </div>
+              </SheetContent>
+            </Sheet>
+            {can(notifications.permission) && <Button asChild variant="ghost" size="icon"><Link to={notifications.to} aria-label="Notifications"><notifications.icon /></Link></Button>}
+            <Button variant="ghost" size="icon" onClick={() => setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light')}
+              aria-label={`Theme: ${theme}. Change theme`}><ThemeIcon /></Button>
+            <details className="relative">
+              <summary aria-label="Staff account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full bg-primary/15 text-sm font-semibold">
+                {account?.name.charAt(0).toUpperCase()}
+              </summary>
+              <div className="absolute top-full right-0 mt-2 w-56 rounded-xl border border-border bg-card p-2 text-sm shadow-md">
+                <p className="truncate px-2 py-1 font-medium">{account?.name}</p>
+                <p className="truncate px-2 pb-2 text-xs text-muted-foreground">{account?.role?.name ?? 'Staff'}</p>
+                <Link to="/" className="block rounded-md px-2 py-2 hover:bg-secondary">View public site</Link>
+                <button type="button" onClick={() => { void signOut().finally(() => navigate('/admin/login', { replace: true })); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 hover:bg-secondary">
+                  <LogOutIcon className="size-4" aria-hidden /> Sign out
+                </button>
+              </div>
+            </details>
+          </div>
+        </header>
+        <main id="admin-main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[100rem] flex-1 p-3 outline-none sm:p-6 lg:p-8">
+          <AdminToasts><Suspense fallback={<AdminSkeleton />}><Outlet /></Suspense></AdminToasts>
+        </main>
       </div>
     </div>
   );
 }
 
-/** Shared page heading with an optional action area. */
+export function AdminSkeleton() {
+  return <div aria-busy="true" aria-label="Loading admin content" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    {Array.from({ length: 4 }, (_, index) => <Skeleton className="h-24 rounded-xl" key={index} />)}
+  </div>;
+}
+
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+    <div className="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

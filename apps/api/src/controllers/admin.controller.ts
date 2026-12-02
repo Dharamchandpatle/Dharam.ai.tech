@@ -1,6 +1,8 @@
 import {
   adminAnalyticsQuerySchema,
   adminAuditQuerySchema,
+  adminEmployerListQuerySchema,
+  adminEmployerStatusSchema,
   adminJobBulkSchema,
   adminJobFeatureSchema,
   adminJobListQuerySchema,
@@ -15,7 +17,9 @@ import {
   adminSubmissionListQuerySchema,
   adminUserListQuerySchema,
   objectIdSchema,
-  type JobAdminAction,
+  staffInviteSchema,
+  JOB_TRANSITIONS,
+  jobBulkPermission,
 } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -24,7 +28,7 @@ import { ApiError } from '../utils/api-error';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
 import { validatedParams, validatedQuery } from '../middleware/validate';
 import { adminAnalyticsService } from '../services/admin-analytics.service';
-import { adminJobsService, JOB_TRANSITIONS, type RequestContextLite, type StaffActor } from '../services/admin-jobs.service';
+import { adminJobsService, type RequestContextLite, type StaffActor } from '../services/admin-jobs.service';
 import { adminPeopleService } from '../services/admin-people.service';
 import { adminReviewService } from '../services/admin-review.service';
 import { emailLogService } from '../services/email-log.service';
@@ -96,14 +100,14 @@ export const adminController = {
   /** The permission depends on the action: publishing needs `job:publish`, archiving needs `job:delete`. */
   async jobStatus(req: Request, res: Response) {
     const { id } = validatedParams(res, idParams);
-    const { action } = adminJobStatusSchema.parse(req.body);
-    assertCan(res, JOB_TRANSITIONS[action].permission);
-    sendSuccess(res, await adminJobsService.applyAction(id, action, actorOf(res), ctxOf(req, res)));
+    const body = adminJobStatusSchema.parse(req.body);
+    assertCan(res, JOB_TRANSITIONS[body.action].permission);
+    sendSuccess(res, await adminJobsService.applyAction(id, body, actorOf(res), ctxOf(req, res)));
   },
 
   async bulkJobs(req: Request, res: Response) {
     const body = adminJobBulkSchema.parse(req.body);
-    assertCan(res, JOB_TRANSITIONS[body.action as JobAdminAction].permission);
+    assertCan(res, jobBulkPermission(body.action));
     sendSuccess(res, await adminJobsService.bulk(body, actorOf(res), ctxOf(req, res)));
   },
 
@@ -169,6 +173,36 @@ export const adminController = {
     res.setHeader('Cache-Control', 'no-store');
     sendPaginated(res, items, pagination);
   },
+  async userProfile(_req: Request, res: Response) {
+    const { id } = validatedParams(res, idParams);
+    res.set('Cache-Control', 'no-store');
+    sendSuccess(res, await adminPeopleService.userProfile(id));
+  },
+
+  async userSupport(req: Request, res: Response) {
+    const { id } = validatedParams(res, idParams);
+    const { action } = z.object({ action: z.enum(['revoke_sessions', 'password_reset', 'withdraw_marketing']) }).parse(req.body);
+    res.set('Cache-Control', 'no-store');
+    sendSuccess(res, await adminPeopleService.userSupport(id, action, actorOf(res), ctxOf(req, res)));
+  },
+
+  async userExport(req: Request, res: Response) {
+    const { id } = validatedParams(res, idParams);
+    res.set('Cache-Control', 'no-store');
+    sendSuccess(res, await adminPeopleService.exportUserProfile(id, actorOf(res), ctxOf(req, res)));
+  },
+
+  async listEmployers(_req: Request, res: Response) {
+    const query = validatedQuery(res, adminEmployerListQuerySchema);
+    const { items, pagination } = await adminPeopleService.listEmployers(query);
+    res.setHeader('Cache-Control', 'no-store');
+    sendPaginated(res, items, pagination);
+  },
+
+  async setEmployerStatus(req: Request, res: Response) {
+    const { id } = validatedParams(res, idParams);
+    sendSuccess(res, await adminPeopleService.setEmployerStatus(id, adminEmployerStatusSchema.parse(req.body), actorOf(res), ctxOf(req, res)));
+  },
 
   async setUserStatus(req: Request, res: Response) {
     const { id } = validatedParams(res, idParams);
@@ -181,6 +215,11 @@ export const adminController = {
   async listStaff(_req: Request, res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     sendSuccess(res, await adminPeopleService.listStaff());
+  },
+
+  async inviteStaff(req: Request, res: Response) {
+    const input = staffInviteSchema.parse(req.body);
+    sendSuccess(res, await adminPeopleService.inviteStaff(input, actorOf(res), ctxOf(req, res)), 201);
   },
 
   async setStaffRole(req: Request, res: Response) {

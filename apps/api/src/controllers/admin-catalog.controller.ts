@@ -4,9 +4,12 @@ import { z } from 'zod';
 import { validatedParams } from '../middleware/validate';
 import { adminCatalogService } from '../services/admin-catalog.service';
 import { adminSettingsService } from '../services/admin-settings.service';
+import { cmsService } from '../services/cms.service';
 import { ApiError } from '../utils/api-error';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
 import { objectIdSchema } from '@jobsetu/shared';
+import { toCsv } from '../utils/csv';
+import { parseCsvText } from '../services/import/csv';
 
 const ctx = (req: Request, res: Response) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, requestId: res.locals.requestId ?? null });
 const idParams = z.object({ id: objectIdSchema });
@@ -35,6 +38,47 @@ export function catalogHandlers(entity: Entity) {
       const { items, pagination } = await adminCatalogService.list(entity, query);
       res.setHeader('Cache-Control', 'no-store');
       sendPaginated(res, items, pagination);
+    },
+    async exportCsv(req: Request, res: Response) {
+      const query = catalogAdminQuerySchema.parse(req.query);
+      const { items, pagination } = await adminCatalogService.list(entity, { ...query, page: 1, limit: 500 });
+      res.set({
+        'Cache-Control': 'no-store', 'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${entity}-catalog.csv"`,
+        'X-Export-Truncated': String(pagination.hasNextPage),
+      });
+      res.send(toCsv(['name', 'slug', 'type', 'usage', 'archived'],
+        items.map((row) => [row.name, row.slug, 'type' in row ? row.type : '', row.usage, row.isDeleted])));
+    },
+    async importCsv(req: Request, res: Response) {
+      const { csv } = z.object({ csv: z.string().max(40_000) }).parse(req.body);
+      const parsed = parseCsvText(csv);
+      if (!parsed.headers.includes('name')) throw ApiError.badRequest('Include a name column in the CSV.');
+      if (parsed.malformed.length) throw ApiError.badRequest('Fix the malformed CSV rows before importing.',
+        parsed.malformed.slice(0, 10).map((row) => ({ path: `line ${row.line}`, message: row.message })));
+      if (parsed.rows.length === 0 || parsed.rows.length > 100) throw ApiError.badRequest('Import between 1 and 100 records at a time.');
+      const staff = staffOf(res);
+      const context = ctx(req, res);
+      const failures: { record: number; message: string }[] = [];
+      let created = 0;
+      for (const [index, row] of parsed.rows.entries()) {
+        const order = row.order?.trim() ? Number(row.order) : undefined;
+        const input = entity === 'category' ? { name: row.name, description: row.description || null, order }
+          : entity === 'skill' ? { name: row.name, aliases: (row.aliases ?? '').split('|').map((alias) => alias.trim()).filter(Boolean) }
+          : { name: row.name, order, state: row.state || null, country: row.country || undefined, type: row.type || undefined };
+        const validated = CREATE[entity].safeParse(input);
+        if (!validated.success) {
+          failures.push({ record: index + 1, message: validated.error.issues[0]?.message ?? 'Invalid record.' });
+          continue;
+        }
+        try {
+          await adminCatalogService.create(entity, validated.data as never, staff, context);
+          created++;
+        } catch (err) {
+          failures.push({ record: index + 1, message: err instanceof ApiError && err.expose ? err.message : 'The record could not be created.' });
+        }
+      }
+      sendSuccess(res, { created, failures });
     },
     async get(_req: Request, res: Response) {
       const { id } = validatedParams(res, idParams);
@@ -81,6 +125,7 @@ export const adminSettingsController = {
 export const publicSettingsController = {
   async values(_req: Request, res: Response) {
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
-    sendSuccess(res, await adminSettingsService.publicValues());
+    const [settings, cms] = await Promise.all([adminSettingsService.publicValues(), cmsService.publicValues()]);
+    sendSuccess(res, { ...settings, ...cms });
   },
 };

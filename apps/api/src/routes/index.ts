@@ -3,9 +3,10 @@ import { catalogController } from '../controllers/catalog.controller';
 import { searchController } from '../controllers/search.controller';
 import { healthController } from '../controllers/health.controller';
 import { jobController } from '../controllers/job.controller';
-import { searchRateLimiter, sensitiveRateLimiter } from '../middleware/rate-limit';
+import { createLimiter, searchRateLimiter, sensitiveRateLimiter } from '../middleware/rate-limit';
 import { validate } from '../middleware/validate';
-import { companyDirectoryQuerySchema, jobDetailQuerySchema, tokenSchema } from '@jobsetu/shared';
+import { publicMaintenanceGate } from '../middleware/maintenance';
+import { companyDirectoryQuerySchema, jobDetailQuerySchema, tokenSchema, websitePageOpenSchema, type WebsiteArea } from '@jobsetu/shared';
 import { companyController } from '../controllers/company.controller';
 import { adminRouter } from './admin.routes';
 import { publicArticleRouter } from './article.routes';
@@ -16,6 +17,9 @@ import { publicSettingsController } from '../controllers/admin-catalog.controlle
 import { optionalAuth } from '../middleware/authenticate';
 import { authRouter } from './auth.routes';
 import { meRouter } from './me.routes';
+import { mediaController } from '../controllers/media.controller';
+import { bannerEventsRouter, publicCmsRouter } from './cms.routes';
+import { adminAnalyticsService } from '../services/admin-analytics.service';
 import {
   jobListQuerySchema,
   searchSuggestionQuerySchema,
@@ -32,6 +36,20 @@ healthRouter.get('/health/ready', healthController.ready);
 export const apiV1Router = Router();
 
 apiV1Router.get('/health', healthController.ready);
+apiV1Router.get('/media/:id', mediaController.read);
+apiV1Router.use('/analytics/banner', bannerEventsRouter);
+apiV1Router.use('/cms', publicMaintenanceGate, publicCmsRouter);
+apiV1Router.post('/analytics/page-open',
+  createLimiter({ limit: 60, windowMs: 60_000, message: 'Too many analytics events' }),
+  validate({ body: websitePageOpenSchema }),
+  async (req, res) => {
+    if (req.get('sec-gpc') !== '1' && req.get('dnt') !== '1') {
+      await adminAnalyticsService.recordPageOpen((req.body as { area: WebsiteArea }).area);
+    }
+    res.sendStatus(204);
+  },
+);
+apiV1Router.use(['/jobs', '/companies', '/articles', '/categories', '/skills', '/locations', '/meta/stats', '/search', '/seo/landing', '/seo/sitemap.xml', '/seo/sitemaps'], publicMaintenanceGate);
 
 // Authentication (job seekers, employers, staff)
 apiV1Router.use('/auth', authRouter);

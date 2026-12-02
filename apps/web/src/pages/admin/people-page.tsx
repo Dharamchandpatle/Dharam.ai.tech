@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
+import type { AdminUserProfile } from '@jobsetu/shared';
+import { MutationFeedback, QueryContent } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { EmptyState, ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
@@ -11,12 +13,14 @@ import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { formatDate } from '@/lib/format';
 import { adminService, type AdminUser, type RoleRow, type StaffMember } from '@/services/admin.service';
 import { ApiRequestError } from '@/services/api-client';
+import { workspaceService } from '@/services/admin-workspace.service';
 
 const ROLE_OPTIONS = ['super_admin', 'admin', 'job_manager', 'editor', 'moderator', 'analyst'] as const;
 
 export default function PeoplePage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'staff' ? 'staff' : 'users';
+  const requestedTab = params.get('tab');
+  const tab = requestedTab === 'staff' || requestedTab === 'roles' ? 'staff' : 'users';
   const { can } = useAdminPerms();
   const setTab = (t: 'users' | 'staff') => setParams({ tab: t }, { replace: true });
   const [notice, setNotice] = useState<string | null>(null);
@@ -46,26 +50,49 @@ export default function PeoplePage() {
 }
 
 function Users({ onNotice }: { onNotice: (m: string) => void }) {
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') ?? '';
+  const status = params.get('status') ?? '';
+  const verified = params.get('verified') ?? '';
+  const registeredFrom = params.get('registeredFrom') ?? '';
+  const registeredTo = params.get('registeredTo') ?? '';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  function filter(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (key !== 'page') next.delete('page');
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  }
   const { can } = useAdminPerms();
   const qc = useQueryClient();
   const list = useQuery({
-    queryKey: ['admin', 'users', q, status],
-    queryFn: () => adminService.users({ q: q || undefined, status: status || undefined, limit: 20 }),
+    queryKey: ['admin', 'users', q, status, verified, registeredFrom, registeredTo, page],
+    queryFn: () => adminService.users({ q, status, verified, registeredFrom, registeredTo, page, limit: 20 }),
   });
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3">
-        <Input aria-label="Search job seekers" type="search" className="max-w-xs" placeholder="Name or email" defaultValue={q} onKeyDown={(e) => e.key === 'Enter' && setQ((e.target as HTMLInputElement).value.trim())} />
-        <Select aria-label="Account status" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <form onSubmit={(e) => { e.preventDefault(); filter('q', String(new FormData(e.currentTarget).get('q')).trim()); }}>
+          <Input key={q} name="q" aria-label="Search job seekers" type="search" className="max-w-xs" placeholder="Name or email" defaultValue={q} maxLength={100} />
+        </form>
+        <Select aria-label="Account status" className="w-auto" value={status} onChange={(e) => filter('status', e.target.value)}>
           <option value="">All statuses</option>
           <option value="active">Active</option>
           <option value="pending">Pending verification</option>
           <option value="suspended">Suspended</option>
         </Select>
+        <Select aria-label="Email verification" className="w-auto" value={verified} onChange={(e) => filter('verified', e.target.value)}>
+          <option value="">All verification states</option><option value="true">Verified email</option><option value="false">Unverified email</option>
+        </Select>
+        <label className="grid gap-1 text-xs">Registered from (IST)<Input type="date" value={registeredFrom} onChange={(event) => filter('registeredFrom', event.target.value)} /></label>
+        <label className="grid gap-1 text-xs">Registered through (IST)<Input type="date" value={registeredTo} onChange={(event) => filter('registeredTo', event.target.value)} /></label>
       </div>
       {list.isError && <ErrorState error={list.error} onRetry={() => list.refetch()} />}
+      {list.data && (page > 1 || list.data.pagination.hasNextPage) && <div className="flex gap-2">
+        <Button variant="outline" disabled={page <= 1} onClick={() => filter('page', String(page - 1))}>Previous</Button>
+        <Button variant="outline" disabled={!list.data.pagination.hasNextPage} onClick={() => filter('page', String(page + 1))}>Next</Button>
+      </div>}
       {list.data?.items.length === 0 && <EmptyState title="No job seekers match" />}
       {list.data && list.data.items.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border">
@@ -107,7 +134,7 @@ function UserRow({ user, canEdit, onDone }: { user: AdminUser; canEdit: boolean;
   });
   return (
     <tr className="align-top">
-      <td className="px-4 py-3 font-medium">{user.name}</td>
+      <td className="px-4 py-3 font-medium"><Link className="underline-offset-4 hover:underline" to={`/admin/people/${user.id}`}>{user.name}</Link></td>
       <td className="px-4 py-3 break-all text-muted-foreground">{user.email}</td>
       <td className="px-4 py-3">
         <Badge variant={user.status === 'suspended' ? 'destructive' : 'outline'}>{user.status}</Badge>
@@ -133,6 +160,91 @@ function UserRow({ user, canEdit, onDone }: { user: AdminUser; canEdit: boolean;
       </td>
     </tr>
   );
+}
+
+const ACCOUNT_SUPPORT = {
+  revoke_sessions: 'Revoke sessions',
+  password_reset: 'Send password reset link',
+  withdraw_marketing: 'Withdraw marketing consent',
+} as const;
+
+export function UserProfilePage() {
+  const { id } = useParams();
+  const { can } = useAdminPerms();
+  const qc = useQueryClient();
+  const [action, setAction] = useState<keyof typeof ACCOUNT_SUPPORT | null>(null);
+  const [notice, setNotice] = useState('');
+  const key = ['admin', 'users', 'profile', id];
+  const profile = useQuery({ queryKey: key, queryFn: () => workspaceService.read<AdminUserProfile>(`/users/${id}`) });
+  const support = useMutation({
+    mutationFn: (next: keyof typeof ACCOUNT_SUPPORT) => workspaceService.write(`/users/${id}/support`, 'POST', { action: next }),
+    onSuccess: async (_response, next) => {
+      setAction(null);
+      setNotice({ revoke_sessions: 'Sessions were revoked.', password_reset: 'Password reset email requested.', withdraw_marketing: 'Marketing consent withdrawn.' }[next]);
+      await qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const exportFile = useMutation({
+    mutationFn: () => workspaceService.read<AdminUserProfile>(`/users/${id}/export`),
+    onSuccess: (data) => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.download = `jobsetu-account-${data.id}.json`;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice('Account profile exported.');
+    },
+  });
+  const user = profile.data;
+  return <>
+    <PageHeader title={user?.name ?? 'Job seeker profile'} actions={<>
+      {can('user:export') && <Button variant="outline" disabled={!user || exportFile.isPending} onClick={() => exportFile.mutate()}>Export profile</Button>}
+      <Button variant="outline" asChild><Link to="/admin/people">All job seekers</Link></Button>
+    </>} />
+    <MutationFeedback error={support.error ?? exportFile.error} message={notice} />
+    <QueryContent query={profile}>{user && <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Account</h2>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="text-muted-foreground">Email</dt><dd className="break-all">{user.email}</dd></div>
+          <div><dt className="text-muted-foreground">Status</dt><dd>{user.status}</dd></div>
+          <div><dt className="text-muted-foreground">Joined</dt><dd>{formatDate(user.createdAt)}</dd></div>
+          <div><dt className="text-muted-foreground">Email verified</dt><dd>{user.emailVerifiedAt ? formatDate(user.emailVerifiedAt) : 'Pending'}</dd></div>
+          <div><dt className="text-muted-foreground">Saved jobs</dt><dd>{user.savedJobs}</dd></div>
+        </dl>
+        {can('user:manage') && <div className="flex flex-wrap gap-2">
+          {Object.entries(ACCOUNT_SUPPORT).filter(([key]) => key !== 'password_reset' || user.status !== 'suspended').map(([key, label]) =>
+            <Button key={key} size="sm" variant="outline" onClick={() => { support.reset(); setNotice(''); setAction(key as keyof typeof ACCOUNT_SUPPORT); }}>{label}</Button>)}
+        </div>}
+        {action && <div className="flex flex-wrap gap-2" role="group" aria-label="Confirm support action">
+          <Button size="sm" disabled={support.isPending} onClick={() => support.mutate(action)}>Confirm: {ACCOUNT_SUPPORT[action]}</Button>
+          <Button size="sm" variant="ghost" disabled={support.isPending} onClick={() => setAction(null)}>Cancel</Button>
+        </div>}
+      </Card>
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Alerts and consent</h2>
+        <ul className="space-y-1 text-sm">
+          <li>Email job alerts: {user.emailPreferences.jobAlerts ? 'On' : 'Off'}</li>
+          <li>Email deadline reminders: {user.emailPreferences.deadlineReminders ? 'On' : 'Off'}</li>
+          <li>Product emails: {user.emailPreferences.productUpdates ? 'On' : 'Off'}</li>
+          <li>Marketing consent: {user.consent.marketingEmails ? 'Granted' : 'Off'}</li>
+          <li>Personalization: {user.consent.personalization ? 'On' : 'Off'}</li>
+          <li>Analytics consent: {user.consent.analytics ? 'Granted' : 'Off'}</li>
+        </ul>
+        <h3 className="text-sm font-medium">Job alerts</h3>
+        {user.jobAlerts.length ? <ul className="space-y-1 text-sm">
+          {user.jobAlerts.map((alert, index) => <li key={index}>{alert.frequency} · {alert.active ? 'Active' : 'Paused'}</li>)}
+        </ul> : <p className="text-sm text-muted-foreground">No job alerts.</p>}
+      </Card>
+      <Card className="space-y-3 p-4 lg:col-span-2">
+        <h2 className="font-semibold">Recent account activity</h2>
+        {user.activity.length ? <ul className="space-y-1 text-sm">
+          {user.activity.map((entry) => <li key={entry.id}>{entry.type.replaceAll('_', ' ')} · {new Date(entry.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</li>)}
+        </ul> : <p className="text-sm text-muted-foreground">No account activity recorded.</p>}
+      </Card>
+    </div>}</QueryContent>
+  </>;
 }
 
 function StaffList({ onNotice }: { onNotice: (m: string) => void }) {

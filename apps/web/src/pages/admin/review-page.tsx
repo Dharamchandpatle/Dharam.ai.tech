@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
+import { AdminPagination, useAdminFilters } from '@/components/admin/admin-data';
 import { EmptyState, ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,8 +17,8 @@ type Tab = 'submissions' | 'reports';
 
 export default function ReviewPage() {
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get('tab') === 'reports' ? 'reports' : 'submissions';
   const { can } = useAdminPerms();
+  const tab: Tab = params.get('tab') === 'reports' || (!can('submission:read') && can('report:read')) ? 'reports' : 'submissions';
   const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: 'submissions', label: 'Job submissions', show: can('submission:read') },
@@ -42,20 +43,26 @@ export default function ReviewPage() {
         ))}
       </div>
       {tab === 'submissions' && can('submission:read') ? <Submissions /> : null}
-      {tab === 'reports' && can('report:read') ? <Reports /> : null}
+      {tab === 'reports' && can('report:read') ? <Reports targetType={params.get('targetType') ?? ''} /> : null}
       {!can('submission:read') && !can('report:read') && <EmptyState title="Nothing to review with your role" description="Ask a Super Admin if you need access to these queues." />}
     </>
   );
 }
 
-const SUB_STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected', changes_requested: 'Changes requested' } as const;
+const SUB_STATUS: Record<Submission['status'], string> = {
+  draft: 'Draft', submitted: 'Waiting', under_review: 'Under review', approved: 'Approved',
+  rejected: 'Rejected', changes_requested: 'Changes requested', published: 'Published', expired: 'Expired',
+};
 
 function Submissions() {
-  const [status, setStatus] = useState<Submission['status']>('pending');
+  const { params, page, setFilter } = useAdminFilters();
+  const requested = params.get('status') as Submission['status'] | null;
+  const status = requested && Object.hasOwn(SUB_STATUS, requested) ? requested : 'submitted';
+  const source = params.get('source') === 'Employer' ? 'Employer' : undefined;
   const qc = useQueryClient();
   const { can } = useAdminPerms();
-  const list = useQuery({ queryKey: ['admin', 'submissions', status], queryFn: () => adminService.submissions({ status, limit: 20 }) });
-  const companies = useQuery({ queryKey: ['admin', 'companies'], queryFn: () => adminService.companies(), enabled: can('submission:approve') });
+  const list = useQuery({ queryKey: ['admin', 'submissions', status, page, source], queryFn: () => adminService.submissions({ status, page, source, limit: 20 }) });
+  const companies = useQuery({ queryKey: ['admin', 'companies'], queryFn: () => adminService.companies(), enabled: can('submission:approve') && can('company:read') });
   const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = () => {
@@ -67,7 +74,7 @@ function Submissions() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="sub-status" className="text-sm text-muted-foreground">Show</label>
-        <Select id="sub-status" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as Submission['status'])}>
+        <Select id="sub-status" className="w-auto" value={status} onChange={(e) => setFilter('status', e.target.value)}>
           {(Object.keys(SUB_STATUS) as Submission['status'][]).map((s) => (
             <option key={s} value={s}>{SUB_STATUS[s]}</option>
           ))}
@@ -88,7 +95,7 @@ function Submissions() {
                       {s.payload.companyName} · {s.payload.jobType.replace('_', ' ')} · {s.payload.workMode} · {s.payload.experienceLevel}
                     </p>
                   </div>
-                  <Badge variant={s.status === 'pending' ? 'accent' : 'outline'}>{SUB_STATUS[s.status]}</Badge>
+                  <Badge variant={s.status === 'submitted' ? 'accent' : 'outline'}>{SUB_STATUS[s.status]}</Badge>
                 </div>
                 <p className="whitespace-pre-line text-sm">{s.payload.description}</p>
                 <dl className="grid gap-x-6 gap-y-1 text-xs text-muted-foreground sm:grid-cols-2">
@@ -100,7 +107,7 @@ function Submissions() {
                   <div><dt className="inline font-medium">Salary: </dt><dd className="inline">{s.payload.salaryText ?? 'Not stated'}</dd></div>
                 </dl>
                 {s.reviewNotes && <p className="rounded-md bg-secondary/60 px-3 py-2 text-sm">Note to submitter: {s.reviewNotes}</p>}
-                {s.status === 'pending' && can('submission:approve') && (
+                {(s.status === 'submitted' || s.status === 'under_review') && can('submission:approve') && (
                   <SubmissionDecision
                     submission={s}
                     companies={companies.data ?? []}
@@ -112,9 +119,7 @@ function Submissions() {
           </li>
         ))}
       </ul>
-      {list.data && list.data.pagination.total > list.data.items.length && (
-        <p className="text-xs text-muted-foreground">Showing the first {list.data.items.length} of {list.data.pagination.total}. Decide these to see the next page.</p>
-      )}
+      {list.data && <AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />}
     </div>
   );
 }
@@ -174,19 +179,21 @@ const REPORT_REASON: Record<string, string> = {
   other: 'Something else',
 };
 
-function Reports() {
+function Reports({ targetType }: { targetType: string }) {
   const qc = useQueryClient();
+  const { can } = useAdminPerms();
+  const { page, setFilter } = useAdminFilters();
   const [status, setStatus] = useState<Report['status'] | ''>('open');
   const list = useQuery({
-    queryKey: ['admin', 'reports', status],
-    queryFn: () => adminService.reports({ status: status || undefined, limit: 20 }),
+    queryKey: ['admin', 'reports', status, targetType, page],
+    queryFn: () => adminService.reports({ status: status || undefined, targetType: targetType || undefined, page, limit: 20 }),
   });
   const [notice, setNotice] = useState<string | null>(null);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="rep-status" className="text-sm text-muted-foreground">Show</label>
-        <Select id="rep-status" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as Report['status'] | '')}>
+        <Select id="rep-status" className="w-auto" value={status} onChange={(e) => { setStatus(e.target.value as Report['status'] | ''); setFilter('page', ''); }}>
           <option value="open">Open</option>
           <option value="investigating">Being investigated</option>
           <option value="resolved">Resolved</option>
@@ -213,7 +220,7 @@ function Reports() {
                 </div>
                 {r.details && <p className="whitespace-pre-line text-sm">{r.details}</p>}
                 {r.resolutionNote && <p className="rounded-md bg-secondary/60 px-3 py-2 text-sm">Resolution: {r.resolutionNote}</p>}
-                {(r.status === 'open' || r.status === 'investigating') && (
+                {can('report:update') && (r.status === 'open' || r.status === 'investigating') && (
                   <ReportTriage
                     report={r}
                     onDone={(msg) => {
@@ -229,11 +236,13 @@ function Reports() {
           </li>
         ))}
       </ul>
+      {list.data && <AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />}
     </div>
   );
 }
 
 function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string) => void }) {
+  const { can } = useAdminPerms();
   const [note, setNote] = useState('');
   const [close, setClose] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -242,7 +251,7 @@ function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string
     onSuccess: (_r, body) => onDone(body.status === 'investigating' ? 'Marked as being investigated.' : body.status === 'resolved' ? 'Report resolved.' : 'Report dismissed.'),
     onError: (err) => setError(err instanceof ApiRequestError ? err.message : 'The report could not be updated.'),
   });
-  const isJob = report.targetType === 'Job' && report.target?.status === 'published';
+  const isJob = can('job:update') && report.targetType === 'Job' && report.target?.status === 'published';
   return (
     <div className="space-y-3 border-t border-border pt-3">
       <div className="flex flex-wrap gap-2">

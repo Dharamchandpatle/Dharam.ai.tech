@@ -14,11 +14,12 @@ function readToken(req: Parameters<RequestHandler>[0]): string | undefined {
 }
 
 /** Attaches `req.auth` when a valid token is present; never rejects. For public routes. */
-export const optionalAuth: RequestHandler = (req, _res, next) => {
+export const optionalAuth: RequestHandler = async (req, _res, next) => {
   const token = readToken(req);
   if (token) {
     try {
-      req.auth = verifyAccessToken(token);
+      const payload = verifyAccessToken(token);
+      if (payload.kind !== 'User' || await accountIsActive(payload)) req.auth = payload;
     } catch {
       // Invalid/expired token on a public route: treat as anonymous.
     }
@@ -28,14 +29,18 @@ export const optionalAuth: RequestHandler = (req, _res, next) => {
 
 /**
  * Access tokens are stateless and live for minutes, so a suspension would otherwise last until expiry. Job seekers and
- * employers are therefore checked against the database on each protected request. Staff are checked by requireStaff.
+ * employers are therefore checked against the database on each protected request.
  */
 async function accountIsActive(payload: AccessTokenPayload): Promise<boolean> {
-  if (payload.kind === 'Admin') return true;
-  const row =
-    payload.kind === 'User'
-      ? await User.findById(payload.sub).select('status').lean<{ status: string } | null>()
-      : await Employer.findById(payload.sub).select('status').lean<{ status: string } | null>();
+  if (payload.kind === 'Admin') {
+    const admin = await Admin.findById(payload.sub).select('status credentialVersion').lean();
+    return admin?.status === 'active' && (admin.credentialVersion ?? 0) === (payload.staffCredentialVersion ?? 0);
+  }
+  if (payload.kind === 'User') {
+    const user = await User.findById(payload.sub).select('status credentialVersion').lean();
+    return Boolean(user && user.status !== 'suspended' && (user.credentialVersion ?? 0) === (payload.userCredentialVersion ?? 0));
+  }
+  const row = await Employer.findById(payload.sub).select('status').lean();
   return Boolean(row) && row!.status !== 'suspended';
 }
 
@@ -51,7 +56,11 @@ export function requireAuth(...kinds: AccessTokenPayload['kind'][]): RequestHand
     }
     if (kinds.length && !kinds.includes(req.auth.kind)) return next(ApiError.forbidden());
     try {
-      if (!(await accountIsActive(req.auth))) return next(ApiError.unauthorized('Session expired or invalid'));
+      // Explicit staff routes also run requireStaff, which validates the account and resolves permissions in one pass.
+      const checkedByStaffGate = req.auth.kind === 'Admin' && kinds.includes('Admin');
+      if (!checkedByStaffGate && !(await accountIsActive(req.auth))) {
+        return next(ApiError.unauthorized('Session expired or invalid'));
+      }
     } catch (err) {
       return next(err);
     }
@@ -67,18 +76,21 @@ export function requireAuth(...kinds: AccessTokenPayload['kind'][]): RequestHand
 export const requireStaff: RequestHandler = async (req, res, next) => {
   try {
     const admin = await Admin.findById(req.auth!.sub)
-      .select('status role email name')
-      .lean<{ status: string; role: Types.ObjectId; email: string; name: string }>();
-    if (!admin) return next(ApiError.unauthorized('Session expired or invalid'));
+      .select('status role email name credentialVersion')
+      .lean<{ status: string; role: Types.ObjectId; email: string; name: string; credentialVersion?: number }>();
+    if (!admin || (admin.credentialVersion ?? 0) !== (req.auth!.staffCredentialVersion ?? 0)) {
+      return next(ApiError.unauthorized('Session expired or invalid'));
+    }
     if (admin.status !== 'active') return next(ApiError.forbidden('This staff account is not active.'));
     const role = await Role.findById(admin.role)
       .select('slug')
       .populate<{ permissions: { key: string }[] }>('permissions', 'key')
       .lean<{ slug: string; permissions: { key: string }[] } | null>();
-    const perms = (role?.permissions ?? []).map((p) => p.key);
+    if (!role) return next(ApiError.forbidden('This staff account has no assigned role.'));
+    const perms = role.permissions.map((p) => p.key);
     req.auth!.perms = perms;
     /** Who is acting and what they may do, resolved from the database for this request only. */
-    res.locals.staff = { id: req.auth!.sub, email: admin.email, roleSlug: role?.slug ?? null, perms };
+    res.locals.staff = { id: req.auth!.sub, email: admin.email, roleSlug: role.slug, perms };
     next();
   } catch (err) {
     next(err);

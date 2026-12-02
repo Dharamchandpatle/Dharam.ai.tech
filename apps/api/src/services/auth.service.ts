@@ -72,6 +72,7 @@ interface AccountShape {
   passwordReset?: { tokenHash?: string | null; expiresAt?: Date | null } | null;
   companyName?: string | null;
   role?: Types.ObjectId;
+  credentialVersion?: number;
   createdAt: Date;
 }
 
@@ -102,7 +103,7 @@ async function toAccountDTO(kind: AccountKind, a: AccountShape): Promise<AuthAcc
     createdAt: new Date(a.createdAt).toISOString(),
   };
   if (kind === 'Employer') dto.companyName = a.companyName ?? null;
-  if (kind === 'Admin' && a.role) {
+  if (kind === 'Admin') {
     const { role, permissions } = await loadRole(a.role);
     dto.role = role;
     dto.permissions = permissions;
@@ -110,9 +111,9 @@ async function toAccountDTO(kind: AccountKind, a: AccountShape): Promise<AuthAcc
   return dto;
 }
 
-async function loadRole(roleId: Types.ObjectId) {
-  const role = await Role.findById(roleId).select('slug name permissions').lean();
-  if (!role) return { role: { slug: 'none', name: 'No role' }, permissions: [] as string[] };
+async function loadRole(roleId: Types.ObjectId | undefined) {
+  const role = roleId ? await Role.findById(roleId).select('slug name permissions').lean() : null;
+  if (!role) throw ApiError.forbidden('This staff account has no assigned role.');
   const perms = await Permission.find({ _id: { $in: role.permissions } }).select('key').lean();
   return { role: { slug: role.slug, name: role.name }, permissions: perms.map((p) => p.key) };
 }
@@ -124,6 +125,9 @@ async function issueSession(
   ctx: RequestContext,
   family: string = crypto.randomUUID(),
 ): Promise<IssuedTokens> {
+  const perms = kind === 'Admin' ? (await loadRole(account.role)).permissions : undefined;
+  const staffCredentialVersion = kind === 'Admin' ? (account.credentialVersion ?? 0) : undefined;
+  const userCredentialVersion = kind === 'User' ? (account.credentialVersion ?? 0) : undefined;
   const jti = generateOpaqueToken(24);
   const accessMaxAgeMs = durationToMs(env.JWT_ACCESS_TTL);
   const refreshMaxAgeMs = durationToMs(env.JWT_REFRESH_TTL);
@@ -136,11 +140,10 @@ async function issueSession(
     userAgent: ctx.userAgent?.slice(0, 300) ?? null,
     ipHash: ipHash(ctx.ip),
   });
-  const perms = kind === 'Admin' && account.role ? (await loadRole(account.role)).permissions : undefined;
   const sub = account._id.toString();
   return {
-    accessToken: signAccessToken({ sub, kind, ...(perms && { perms }) }),
-    refreshToken: signRefreshToken(sub, kind, jti),
+    accessToken: signAccessToken({ sub, kind, perms, staffCredentialVersion, userCredentialVersion }),
+    refreshToken: signRefreshToken(sub, kind, jti, staffCredentialVersion, userCredentialVersion),
     accessMaxAgeMs,
     refreshMaxAgeMs,
   };
@@ -229,6 +232,7 @@ export interface GoogleProfile {
 // ---------- Public API ----------
 export const authService = {
   async register(input: RegisterInput, ctx: RequestContext) {
+    if (!env.ALLOW_USER_REGISTRATION) throw ApiError.forbidden('Job seeker registration is paused.');
     await assertEmailFree('User', input.email);
     const user = await MODELS.User.create({
       name: input.name,
@@ -243,6 +247,7 @@ export const authService = {
   },
 
   async registerEmployer(input: z.output<typeof employerRegisterSchema>, ctx: RequestContext) {
+    if (!env.ALLOW_EMPLOYER_REGISTRATION) throw ApiError.forbidden('Employer registration is paused.');
     await assertEmailFree('Employer', input.email);
     const employer = await MODELS.Employer.create({
       name: input.name,
@@ -291,6 +296,7 @@ export const authService = {
     }
 
     assertCanSignIn(kind, account);
+    const authAccount = await toAccountDTO(kind, account);
     await MODELS[kind].updateOne(
       { _id: account._id },
       { $set: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() } },
@@ -305,7 +311,7 @@ export const authService = {
     }
     await afterSignIn(kind, account, 'login', ctx);
     const tokens = await issueSession(kind, account, ctx);
-    return { account: await toAccountDTO(kind, account), tokens };
+    return { account: authAccount, tokens };
   },
 
   /**
@@ -328,6 +334,7 @@ export const authService = {
         await user.save();
         event = 'google_linked';
       } else {
+        if (!env.ALLOW_USER_REGISTRATION) throw ApiError.forbidden('Job seeker registration is paused.');
         const name = profile.name && profile.name.trim().length >= 2 ? profile.name.trim().slice(0, 80) : 'JobSetu member';
         user = await MODELS.User.create({ name, email, googleId: profile.sub, emailVerifiedAt: new Date(), status: 'active' });
         event = 'register';
@@ -380,6 +387,12 @@ export const authService = {
     const kind = payload.kind;
     const account = await MODELS[kind].findById(payload.sub).exec();
     if (!account) throw ApiError.unauthorized('Account no longer exists');
+    if (kind === 'Admin' && (account.credentialVersion ?? 0) !== (payload.staffCredentialVersion ?? 0)) {
+      throw ApiError.unauthorized('Session expired. Please sign in again.');
+    }
+    if (kind === 'User' && (account.credentialVersion ?? 0) !== (payload.userCredentialVersion ?? 0)) {
+      throw ApiError.unauthorized('Session expired. Please sign in again.');
+    }
     assertCanSignIn(kind, account);
 
     const tokens = await issueSession(kind, account, ctx, session.family);
@@ -406,8 +419,18 @@ export const authService = {
     await activityService.record(kind, id, 'logout_all', ctx);
   },
 
-  async me(kind: AccountKind, id: string) {
-    return toAccountDTO(kind, await findAccount(kind, id));
+  async me(kind: AccountKind, id: string, staffCredentialVersion = 0, userCredentialVersion = 0) {
+    const account = await findAccount(kind, id);
+    if (kind === 'Admin') {
+      if ((account.credentialVersion ?? 0) !== staffCredentialVersion) throw ApiError.unauthorized('Session expired. Please sign in again.');
+      assertCanSignIn(kind, account);
+    }
+    if (kind === 'User') {
+      if ((account.credentialVersion ?? 0) !== userCredentialVersion) throw ApiError.unauthorized('Session expired. Please sign in again.');
+      assertCanSignIn(kind, account);
+    }
+    if (kind === 'Employer') assertCanSignIn(kind, account);
+    return toAccountDTO(kind, account);
   },
 
   async updateProfile(kind: AccountKind, id: string, input: UpdateProfileInput) {

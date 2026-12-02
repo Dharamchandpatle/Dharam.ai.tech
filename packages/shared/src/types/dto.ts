@@ -29,6 +29,7 @@ export interface CompanySummaryDTO {
 }
 
 export interface CompanyDTO extends CompanySummaryDTO {
+  isFeatured?: boolean;
   website: string | null;
   description: string | null;
   industry: string | null;
@@ -36,6 +37,10 @@ export interface CompanyDTO extends CompanySummaryDTO {
   headquarters: string | null;
   foundedYear: number | null;
   openJobs: number;
+  careersUrl?: string | null;
+  coverUrl?: string | null;
+  officeLocations?: string[];
+  seo?: { metaTitle: string | null; metaDescription: string | null } | null;
 }
 
 export interface CategoryDTO {
@@ -124,6 +129,8 @@ export interface JobDetailDTO extends JobListItemDTO {
   drive: { date: string | null; venue: string | null } | null;
   tags: string[];
   views: number;
+  seo?: { metaTitle: string | null; metaDescription: string | null; socialImage?: string | null } | null;
+  officialSourceUrl?: string | null;
   company: CompanyDTO;
 }
 
@@ -328,7 +335,7 @@ export interface CompanyHiringStatsDTO {
 }
 
 export interface CompanyDetailDTO extends CompanyDTO {
-  socialLinks: { linkedin: string | null; twitter: string | null };
+  socialLinks: { linkedin: string | null; twitter: string | null; officialProfile?: string | null };
   stats: CompanyHiringStatsDTO;
   /** Each list is counted from this company's open listings. Empty means none stated. */
   locations: { value: string; label: string; count: number }[];
@@ -361,8 +368,14 @@ export interface ArticleSummaryDTO {
 /** Full article: summary plus the plain-text body, split into paragraphs. */
 export interface ArticleDetailDTO extends ArticleSummaryDTO {
   paragraphs: string[];
+  markdown?: string | null;
+  coverAlt?: string;
+  authorName?: string | null;
+  officialSourceUrl?: string | null;
+  relatedJobs?: { title: string; slug: string }[];
+  relatedCompanies?: { name: string; slug: string }[];
   views: number;
-  seo: { metaTitle: string | null; metaDescription: string | null; noindex: boolean; canonicalUrl: string | null } | null;
+  seo: { metaTitle: string | null; metaDescription: string | null; noindex: boolean; canonicalUrl: string | null; socialImage?: string | null } | null;
 }
 
 /** Staff view of an article in any status. */
@@ -370,4 +383,6 @@ export interface AdminArticleDTO extends ArticleDetailDTO {
   status: ContentStatus;
   updatedAt: string;
   createdAt: string;
+  publishAt?: string | null;
+  revisions?: { id: string; at: string }[];
 }

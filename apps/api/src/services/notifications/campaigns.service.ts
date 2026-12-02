@@ -60,14 +60,24 @@ export const campaignService = {
   },
 
   async cancel(id: string, actor: { id: string; email: string }) {
-    const doc = await Announcement.findById(id);
-    if (!doc) throw ApiError.notFound('Announcement');
-    if (!['draft', 'scheduled'].includes(doc.status)) throw ApiError.conflict('Only a draft or scheduled announcement can be cancelled. Sent messages cannot be recalled.');
-    doc.status = 'cancelled';
-    doc.cancelledAt = new Date();
-    await doc.save();
-    await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'announcement.cancel', resource: { type: 'Announcement', id: doc._id }, changes: { after: { status: 'cancelled' } } });
+    const result = await Announcement.updateOne({ _id: id, status: { $in: ['draft', 'scheduled'] } }, { $set: { status: 'cancelled', cancelledAt: new Date() } });
+    if (!result.matchedCount) {
+      if (!(await Announcement.exists({ _id: id }))) throw ApiError.notFound('Announcement');
+      throw ApiError.conflict('Only a draft or scheduled announcement can be cancelled. Sent messages cannot be recalled.');
+    }
+    await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'announcement.cancel', resource: { type: 'Announcement', id }, changes: { after: { status: 'cancelled' } } });
     return { id, status: 'cancelled' };
+  },
+
+  async schedule(id: string, scheduledAt: Date, actor: { id: string; email: string }) {
+    if (scheduledAt.getTime() < Date.now() - 60_000) throw ApiError.badRequest('Choose a future time to schedule this announcement.');
+    const result = await Announcement.updateOne({ _id: id, status: 'draft' }, { $set: { status: 'scheduled', scheduledAt } });
+    if (!result.matchedCount) {
+      if (!(await Announcement.exists({ _id: id }))) throw ApiError.notFound('Announcement');
+      throw ApiError.conflict('Only draft announcements can be scheduled.');
+    }
+    await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'announcement.schedule', resource: { type: 'Announcement', id }, changes: { after: { status: 'scheduled', scheduledAt } } });
+    return { id, status: 'scheduled', scheduledAt };
   },
 
   /**

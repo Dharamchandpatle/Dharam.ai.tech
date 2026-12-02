@@ -22,3 +22,4 @@ adminCompaniesRouter.patch(
   c.adminUpdate,
 );
 adminCompaniesRouter.delete('/:id', requirePermission('company:manage'), validate({ params: idParamsSchema }), c.adminDelete);
+adminCompaniesRouter.post('/:id/restore', requirePermission('company:manage'), validate({ params: idParamsSchema }), c.adminRestore);

@@ -32,7 +32,7 @@ const MODELS: Record<Entity, typeof Category> = {
 /** The job filter that finds jobs referring to one record. Used for the in-use checks. */
 function usedByJobs(entity: Entity, id: Types.ObjectId): Record<string, unknown> {
   if (entity === 'category') return { category: id };
-  if (entity === 'skill') return { skills: id };
+  if (entity === 'skill') return { $or: [{ skills: id }, { preferredSkills: id }] };
   return { locations: id };
 }
 
@@ -76,6 +76,8 @@ async function audit(actor: StaffActor, action: string, entity: Entity, id: Type
 export const adminCatalogService = {
   async list(entity: Entity, query: CatalogAdminQuery) {
     const filter: Record<string, unknown> = {};
+    if (entity === 'location' && query.type) filter.type = query.type;
+    if (query.deleted === 'true') filter.isDeleted = true;
     if (query.q) {
       const re = new RegExp(escapeRegex(query.q), 'i');
       filter.$or = [{ name: re }, { slug: re }];
@@ -87,7 +89,18 @@ export const adminCatalogService = {
       Model.find(filter).setOptions(options).sort({ name: 1, _id: 1 }).skip(skipFor(query.page, query.limit)).limit(query.limit).lean<Doc[]>(),
       Model.countDocuments(filter).setOptions(options),
     ]);
-    return { items: rows.map((r) => dtoOf(entity, r)), pagination: buildPagination(query.page, query.limit, total) };
+    const ids = rows.map((r) => r._id);
+    const field = { category: '$category', skill: '$skills', location: '$locations' }[entity];
+    const references = entity === 'skill' ? { $setUnion: [{ $ifNull: ['$skills', []] }, { $ifNull: ['$preferredSkills', []] }] } : field;
+    const usage = rows.length ? await Job.aggregate<{ _id: Types.ObjectId; total: number }>([
+      { $match: entity === 'skill' ? { $or: [{ skills: { $in: ids } }, { preferredSkills: { $in: ids } }] } : { [field.slice(1)]: { $in: ids } } },
+      { $project: { references } },
+      { $unwind: '$references' },
+      { $match: { references: { $in: ids } } },
+      { $group: { _id: '$references', total: { $sum: 1 } } },
+    ]) : [];
+    const counts = new Map(usage.map((row) => [String(row._id), row.total]));
+    return { items: rows.map((r) => ({ ...dtoOf(entity, r), usage: counts.get(String(r._id)) ?? 0 })), pagination: buildPagination(query.page, query.limit, total) };
   },
 
   async get(entity: Entity, id: string, includeDeleted = false) {
@@ -109,6 +122,9 @@ export const adminCatalogService = {
     const Model = MODELS[entity];
     const doc = await Model.findById(id);
     if (!doc) throw ApiError.notFound(entity);
+    if (input.isActive === false && await Job.exists(usedByJobs(entity, doc._id))) {
+      throw ApiError.conflict(`Jobs still use this ${entity}. Move those jobs before deactivating it.`);
+    }
     if (input.name !== undefined && input.name !== doc.name) {
       const slug = await uniqueSlug(entity, input.name, id);
       doc.set('slug', slug);
@@ -134,7 +150,7 @@ export const adminCatalogService = {
     const Model = MODELS[entity];
     const doc = await Model.findById(id);
     if (!doc) throw ApiError.notFound(entity);
-    const inUse = await Job.countDocuments({ ...usedByJobs(entity, doc._id), status: { $in: ['published', 'draft', 'pending_review', 'expired'] } });
+    const inUse = await Job.countDocuments(usedByJobs(entity, doc._id));
     if (inUse > 0) throw ApiError.conflict(`${inUse} job${inUse === 1 ? ' still uses' : 's still use'} this ${entity}. Move those jobs to another ${entity} first.`);
     if (entity === 'category') {
       const children = await Category.countDocuments({ parent: doc._id });

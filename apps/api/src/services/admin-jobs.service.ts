@@ -1,21 +1,25 @@
 import {
   JOB_SECTOR_LABELS,
+  JOB_TRANSITIONS,
   type AdminJobBulkInput,
   type AdminJobListQuery,
+  type AdminJobStatusInput,
   type AdminJobUpdateInput,
   type JobAdminAction,
   type JobStatus,
 } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
-import { Category, Job, Location, Skill } from '../models';
+import { Category, Company, Job, Location, Skill } from '../models';
 import { startOfTodayIST } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
+import { env } from '../config/env';
 import { buildPagination, skipFor } from '../utils/pagination';
 import { toCsv } from '../utils/csv';
 import { escapeRegex, newJobSlug } from '../utils/strings';
 import { buildSearchText } from './job-search-text';
 import { dedupeKeysForJob } from './import/job-keys';
 import { recordAudit, type AuditEntry } from './audit.service';
+import { assertJobSlugAvailable, recordSlugChange } from './seo/redirects';
 
 export interface StaffActor {
   id: string;
@@ -30,19 +34,6 @@ export interface RequestContextLite {
   requestId?: string | null;
 }
 
-/**
- * Lifecycle rules. A job can only move along these edges. Anything else is refused with a clear message, so an
- * archived job cannot be "unpublished" and a closed job cannot quietly reopen without a valid deadline.
- */
-export const JOB_TRANSITIONS: Record<JobAdminAction, { from: JobStatus[]; to: JobStatus; permission: string }> = {
-  publish: { from: ['draft', 'pending_review', 'expired', 'closed'], to: 'published', permission: 'job:publish' },
-  unpublish: { from: ['published'], to: 'draft', permission: 'job:update' },
-  expire: { from: ['published'], to: 'expired', permission: 'job:update' },
-  close: { from: ['published'], to: 'closed', permission: 'job:update' },
-  archive: { from: ['draft', 'pending_review', 'published', 'expired', 'closed'], to: 'archived', permission: 'job:delete' },
-  restore: { from: ['archived'], to: 'draft', permission: 'job:update' },
-};
-
 const SORT_FIELDS = {
   updated: 'updatedAt',
   created: 'createdAt',
@@ -55,7 +46,7 @@ const SORT_FIELDS = {
 const CSV_LIMIT = 5000;
 
 /** Fields a copy must not inherit: identity, timestamps, deletion, counters, publication and the submission link. */
-const COPY_OMIT = new Set(['_id', 'slug', 'createdAt', 'updatedAt', 'deletedAt', 'deletedBy', 'stats', 'postedAt', 'submission', 'status', '__v']);
+const COPY_OMIT = new Set(['_id', 'slug', 'createdAt', 'updatedAt', 'deletedAt', 'deletedBy', 'stats', 'postedAt', 'publishAt', 'submission', 'status', '__v']);
 
 interface JobCopySource {
   title: string;
@@ -78,7 +69,9 @@ interface JobSource {
   source: string;
   isFeatured: boolean;
   isUrgent: boolean;
+  attribution?: { verification?: string };
   postedAt: Date | null;
+  publishAt?: Date | null;
   lastDateToApply: Date | null;
   stats: { views: number; applyClicks: number; saves: number };
   createdAt: Date;
@@ -95,7 +88,9 @@ export interface AdminJobRow {
   source: string;
   isFeatured: boolean;
   isUrgent: boolean;
+  verified: boolean;
   postedAt: string | null;
+  publishAt: string | null;
   lastDateToApply: string | null;
   views: number;
   applyClicks: number;
@@ -112,7 +107,9 @@ const toRow = (j: JobSource): AdminJobRow => ({
   source: j.source,
   isFeatured: j.isFeatured,
   isUrgent: j.isUrgent,
+  verified: j.attribution?.verification === 'staff_verified',
   postedAt: j.postedAt ? new Date(j.postedAt).toISOString() : null,
+  publishAt: j.publishAt ? new Date(j.publishAt).toISOString() : null,
   lastDateToApply: j.lastDateToApply ? new Date(j.lastDateToApply).toISOString() : null,
   views: j.stats?.views ?? 0,
   applyClicks: j.stats?.applyClicks ?? 0,
@@ -150,6 +147,15 @@ function filterFrom(query: AdminJobListQuery): Record<string, unknown> {
   if (query.status?.length) filter.status = { $in: query.status };
   if (query.company) filter.company = query.company;
   if (query.featured !== undefined) filter.isFeatured = query.featured;
+  if (query.queue === 'scheduled') {
+    filter.status = { $in: ['draft', 'approved'] };
+    filter.publishAt = { $type: 'date' };
+  }
+  if (query.queue === 'closing_soon') {
+    const start = startOfTodayIST();
+    filter.status = 'published';
+    filter.lastDateToApply = { $gte: start, $lt: new Date(start.getTime() + 7 * 86_400_000) };
+  }
   if (query.source) filter.source = query.source;
   if (query.q) {
     const re = new RegExp(escapeRegex(query.q), 'i');
@@ -199,7 +205,7 @@ export const adminJobsService = {
         .sort(sortFrom(query))
         .skip(skipFor(query.page, query.limit))
         .limit(query.limit)
-        .select('slug title companyName company status source isFeatured isUrgent postedAt lastDateToApply stats createdAt updatedAt')
+        .select('slug title companyName company status source isFeatured isUrgent attribution.verification postedAt publishAt lastDateToApply stats createdAt updatedAt')
         .lean<JobSource[]>(),
       Job.countDocuments(filter),
     ]);
@@ -245,6 +251,13 @@ export const adminJobsService = {
       batches: doc.batches,
       salary: doc.salary,
       experience: doc.experience,
+      educationLevels: doc.educationLevels,
+      responsibilities: doc.responsibilities,
+      requirements: doc.requirements,
+      qualifications: doc.qualifications,
+      benefits: doc.benefits,
+      seo: doc.seo,
+      officialSourceUrl: doc.attribution?.sourceUrl ?? null,
       submission: doc.submission ? String(doc.submission) : null,
     };
   },
@@ -252,17 +265,23 @@ export const adminJobsService = {
   async update(id: string, input: AdminJobUpdateInput, actor: StaffActor, context?: RequestContextLite) {
     const doc = await Job.findById(id);
     if (!doc) throw ApiError.notFound('Job');
+    const oldSlug = doc.slug;
+    if (input.slug) assertJobSlugAvailable(input.slug);
+    if (input.categoryId && !(await Category.exists({ _id: input.categoryId, isActive: true }))) {
+      throw ApiError.badRequest('Choose an active job category.');
+    }
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
     for (const [key, raw] of Object.entries(input)) {
+      const field = key === 'officialSourceUrl' ? 'attribution.sourceUrl' : key === 'categoryId' ? 'category' : key;
       const value = key === 'lastDateToApply' && raw ? new Date(raw as string) : raw;
-      const current = (doc as unknown as Record<string, unknown>)[key];
+      const current: unknown = doc.get(field);
       const currentComparable = current instanceof Date ? current.toISOString() : current ?? null;
       const nextComparable = value instanceof Date ? value.toISOString() : value ?? null;
       if (JSON.stringify(currentComparable) === JSON.stringify(nextComparable)) continue;
       before[key] = currentComparable;
       after[key] = nextComparable;
-      doc.set(key, value);
+      doc.set(field, value);
     }
     if (Object.keys(after).length === 0) return this.get(id);
     doc.searchText = await searchTextFor({ ...doc.toObject(), jobSectorKey: doc.sector });
@@ -270,19 +289,44 @@ export const adminJobsService = {
     doc.set('attribution.editedBy', actor.id);
     doc.set('dedupe', await dedupeKeysForJob({ companyName: doc.companyName, title: doc.title, applyUrl: doc.applyUrl, locations: doc.locations as never }));
     await doc.save();
+    if (oldSlug !== doc.slug) await recordSlugChange('job', oldSlug, doc.slug);
     await auditJob(actor, 'job.update', doc._id, { before, after }, context);
     return this.get(id);
   },
 
   /** Runs one lifecycle action. The permission for the action is checked by the controller before this runs. */
-  async applyAction(id: string, action: JobAdminAction, actor: StaffActor, context?: RequestContextLite) {
+  async applyAction(id: string, { action, reason, publishAt }: AdminJobStatusInput, actor: StaffActor, context?: RequestContextLite) {
     const doc = await Job.findById(id);
     if (!doc) throw ApiError.notFound('Job');
     assertTransition(action, doc.status, doc.lastDateToApply ?? null);
-    const from = doc.status;
-    doc.status = JOB_TRANSITIONS[action].to;
-    await doc.save();
-    await auditJob(actor, `job.${action}`, doc._id, { before: { status: from }, after: { status: doc.status } }, context);
+    if (env.REQUIRE_STAFF_JOB_REVIEW && (action === 'publish' || action === 'schedule') && (doc.status === 'draft' || doc.status === 'pending_review')) {
+      throw ApiError.conflict('Complete job review before publication.');
+    }
+    if (action === 'cancel_schedule' && !doc.publishAt) throw ApiError.conflict('This job has no scheduled publishing time.');
+    const now = new Date();
+    const scheduledAt = action === 'schedule' && publishAt ? new Date(publishAt) : null;
+    if (scheduledAt && scheduledAt <= now) throw ApiError.conflict('Choose a future publishing time.');
+    if (scheduledAt && doc.lastDateToApply && doc.lastDateToApply < startOfTodayIST(scheduledAt)) {
+      throw ApiError.conflict('The job would have expired by its publishing date.');
+    }
+    if (action === 'publish' || action === 'schedule') {
+      if (!(doc.applyMethod === 'email' ? doc.applyEmail : doc.applyUrl)) throw ApiError.conflict('Add an application method before publishing.');
+      if (!(await Company.exists({ _id: doc.company }))) throw ApiError.conflict('Restore the associated company before publishing.');
+    }
+    const status = JOB_TRANSITIONS[action].to ?? doc.status;
+    const change = await Job.updateOne({ _id: doc._id, status: doc.status, updatedAt: doc.updatedAt }, {
+      $set: {
+        status, publishAt: scheduledAt,
+        ...(action === 'publish' && !doc.postedAt && { postedAt: now }),
+        ...(action === 'archive' && { archivedAt: now }),
+        ...(action === 'restore' && { archivedAt: null }),
+      },
+    }, { runValidators: true });
+    if (!change.matchedCount) throw ApiError.conflict('The job changed while you were working. Refresh and try again.');
+    await auditJob(actor, `job.${action}`, doc._id, {
+      before: { status: doc.status, ...(doc.publishAt && { publishAt: doc.publishAt }) },
+      after: { status, ...((doc.publishAt || scheduledAt) && { publishAt: scheduledAt }), ...(action === 'reject' && { reason }) },
+    }, context);
     return this.get(id);
   },
 
@@ -290,9 +334,15 @@ export const adminJobsService = {
   async bulk(input: AdminJobBulkInput, actor: StaffActor, context?: RequestContextLite) {
     const updated: string[] = [];
     const failed: { id: string; reason: string }[] = [];
-    for (const id of input.ids) {
+    for (const id of new Set(input.ids)) {
       try {
-        await this.applyAction(id, input.action, actor, context);
+        if (input.action === 'assign_category') {
+          await this.update(id, { categoryId: input.categoryId }, actor, context);
+        } else if (input.action === 'update_deadline') {
+          await this.update(id, { lastDateToApply: input.lastDateToApply }, actor, context);
+        } else {
+          await this.applyAction(id, { action: input.action }, actor, context);
+        }
         updated.push(id);
       } catch (err) {
         failed.push({ id, reason: err instanceof ApiError ? err.message : 'This job could not be updated.' });

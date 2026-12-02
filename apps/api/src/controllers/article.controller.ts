@@ -1,12 +1,13 @@
-import { articleCreateSchema, articleIdParams, articleListQuerySchema, articleSlugParams, articleUpdateSchema, CONTENT_STATUSES } from '@jobsetu/shared';
+import { articleCreateSchema, articleIdParams, articleListQuerySchema, articleRevisionParams, articleSlugParams, articleUpdateSchema, CONTENT_STATUSES } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { validatedParams, validatedQuery } from '../middleware/validate';
 import { articleService } from '../services/article.service';
 import { ApiError } from '../utils/api-error';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
+import { Article, DiscoveryEvent } from '../models';
 
-const adminListQuery = articleListQuerySchema.extend({ status: z.enum(CONTENT_STATUSES).optional() });
+const adminListQuery = articleListQuerySchema.extend({ status: z.enum([...CONTENT_STATUSES, 'scheduled']).optional() });
 
 const ctx = (req: Request, res: Response) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, requestId: res.locals.requestId ?? null });
 
@@ -28,6 +29,14 @@ export const articleController = {
     const { slug } = validatedParams(res, articleSlugParams);
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     sendSuccess(res, await articleService.getPublic(slug));
+  },
+
+  async recordOpen(_req: Request, res: Response) {
+    const { slug } = validatedParams(res, articleSlugParams);
+    const article = await Article.exists({ slug, status: 'published', publishedAt: { $lte: new Date() } });
+    if (!article) throw ApiError.notFound('Article');
+    await DiscoveryEvent.create({ kind: 'article_open', target: article._id });
+    res.status(204).end();
   },
 
   // Staff
@@ -55,6 +64,11 @@ export const articleController = {
     sendSuccess(res, await articleService.update(id, body, staffOf(res), ctx(req, res)));
   },
 
+  async adminRestoreRevision(req: Request, res: Response) {
+    const { id, revision } = validatedParams(res, articleRevisionParams);
+    res.setHeader('Cache-Control', 'no-store');
+    sendSuccess(res, await articleService.restoreRevision(id, revision, staffOf(res), ctx(req, res)));
+  },
   async adminDelete(req: Request, res: Response) {
     const { id } = validatedParams(res, articleIdParams);
     const staff = staffOf(res);

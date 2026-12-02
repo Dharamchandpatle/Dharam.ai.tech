@@ -15,6 +15,8 @@ export function catalogRouter(entity: 'category' | 'skill' | 'location', resourc
   const h = catalogHandlers(entity);
   const r = Router();
   r.get('/', requirePermission(`${resource}:read`), h.list);
+  r.get('/export.csv', requirePermission(`${resource}:export`), h.exportCsv);
+  r.post('/import', requirePermission(`${resource}:create`), h.importCsv);
   r.post('/', requirePermission(`${resource}:create`), h.create);
   r.get('/:id', requirePermission(`${resource}:read`), validate({ params: idParams }), h.get);
   r.patch('/:id', requirePermission(`${resource}:update`), validate({ params: idParams }), h.update);

@@ -4,6 +4,7 @@ import type { RequestHandler } from 'express';
 import { CompanyMember, Employer } from '../models';
 import { ApiError } from '../utils/api-error';
 import { objectIdValid } from '../utils/object-id';
+import { env } from '../config/env';
 
 export interface CompanyContext {
   companyId: string;
@@ -50,6 +51,7 @@ export interface EmployerContext {
   id: string;
   email: string;
   emailVerified: boolean;
+  approved: boolean;
 }
 
 /** Loads the employer account for every portal request. Suspended accounts are refused even with a valid token. */
@@ -61,7 +63,7 @@ export const loadEmployer: RequestHandler = async (req, res, next) => {
       .lean<{ email: string; status: string; emailVerifiedAt: Date | null } | null>();
     if (!account) return next(ApiError.unauthorized('Session expired or invalid'));
     if (account.status === 'suspended') return next(ApiError.forbidden('This employer account is suspended. Contact support.'));
-    const ctx: EmployerContext = { id: req.auth.sub, email: account.email, emailVerified: Boolean(account.emailVerifiedAt) };
+    const ctx: EmployerContext = { id: req.auth.sub, email: account.email, emailVerified: Boolean(account.emailVerifiedAt), approved: account.status === 'active' };
     res.locals.employer = ctx;
     next();
   } catch (err) {
@@ -73,6 +75,13 @@ export const loadEmployer: RequestHandler = async (req, res, next) => {
 export const requireVerifiedEmail: RequestHandler = (_req, res, next) => {
   const ctx = res.locals.employer as EmployerContext | undefined;
   if (!ctx?.emailVerified) return next(ApiError.forbidden('Verify your email address before creating or inviting.'));
+  next();
+};
+
+export const requireApprovedSubmission: RequestHandler = (_req, res, next) => {
+  if (env.REQUIRE_APPROVED_EMPLOYER_SUBMISSIONS && !res.locals.employer?.approved) {
+    return next(ApiError.forbidden('An administrator must approve your employer account before you submit a listing.'));
+  }
   next();
 };
 

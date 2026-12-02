@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { BRAND, brandingCmsSchema } from '@jobsetu/shared';
+import { useSiteSettings } from './use-site-settings';
+import { mediaUrl } from '../lib/media';
 
 export type Robots = 'index' | 'noindex';
 
@@ -55,6 +58,9 @@ function upsertMeta(kind: 'name' | 'property', key: string, value: string): () =
  * Each block is replaced on navigation and removed on unmount, so one page's data never stays for the next.
  */
 export function useSeo({ canonicalPath, canonicalUrl, jsonLd, robots = 'index', description, title, ogType = 'website', ogImage }: SeoOptions) {
+  const brand = brandingCmsSchema.safeParse(useSiteSettings().data?.['cms.branding']).data;
+  const siteName = brand?.name || BRAND.name;
+  const socialImage = ogImage || (brand?.socialImage ? mediaUrl(brand.socialImage) : null);
   useEffect(() => {
     const href = canonicalUrl ?? (canonicalPath ? `${window.location.origin}${canonicalPath}` : null);
     if (!href) return;
@@ -87,16 +93,16 @@ export function useSeo({ canonicalPath, canonicalUrl, jsonLd, robots = 'index', 
       if (text) undo.push(upsertMeta('property', 'og:description', text));
     }
     undo.push(upsertMeta('property', 'og:type', ogType));
-    undo.push(upsertMeta('property', 'og:site_name', 'JobSetu'));
+    undo.push(upsertMeta('property', 'og:site_name', siteName));
     const href = canonicalUrl ?? (canonicalPath ? `${window.location.origin}${canonicalPath}` : window.location.href);
     undo.push(upsertMeta('property', 'og:url', href));
-    if (ogImage) {
-      undo.push(upsertMeta('property', 'og:image', ogImage));
-      undo.push(upsertMeta('name', 'twitter:image', ogImage));
+    if (socialImage) {
+      undo.push(upsertMeta('property', 'og:image', socialImage));
+      undo.push(upsertMeta('name', 'twitter:image', socialImage));
     }
-    undo.push(upsertMeta('name', 'twitter:card', ogImage ? 'summary_large_image' : 'summary'));
+    undo.push(upsertMeta('name', 'twitter:card', socialImage ? 'summary_large_image' : 'summary'));
     return () => undo.forEach((fn) => fn());
-  }, [canonicalPath, canonicalUrl, robots, description, title, ogType, ogImage]);
+  }, [canonicalPath, canonicalUrl, robots, description, title, ogType, siteName, socialImage]);
 
   useEffect(() => {
     const created: HTMLScriptElement[] = [];

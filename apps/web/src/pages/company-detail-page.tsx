@@ -2,7 +2,7 @@ import { JOB_SECTOR_LABELS, JOB_TYPE_LABELS, type JobListItemDTO } from '@jobset
 import { BadgeCheckIcon, ExternalLinkIcon, LinkIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { trackEvent } from '@/lib/analytics';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { EmptyState, ErrorState, NotFoundState } from '@/components/common/states';
 import { DetailSkeleton } from '@/components/common/skeletons';
 import { JobCard, JobCardSkeleton } from '@/components/jobs/job-card';
@@ -16,6 +16,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useCompany, useJobs } from '@/hooks/use-jobs';
 import { useSeo } from '@/hooks/use-seo';
+import { useSlugResolution } from '@/hooks/use-slug-resolution';
+import { mediaUrl } from '@/lib/media';
 import { ShareLinks } from '@/components/common/share-links';
 import { formatCount, formatSalary } from '@/lib/format';
 import { breadcrumbJsonLd, organizationJsonLd } from '@/lib/structured-data';
@@ -40,8 +42,13 @@ export default function CompanyDetailPage() {
   const company = useCompany(slug);
   const openings = useJobs({ company: slug, page, limit: 10 });
   const c = company.data;
+  const cover = c?.coverUrl ? mediaUrl(c.coverUrl) : null;
+  const title = c?.seo?.metaTitle || (c ? `${c.name}: jobs and profile` : undefined);
+  const description = c?.seo?.metaDescription || c?.description;
+  const notFound = company.isError && company.error instanceof ApiRequestError && company.error.isNotFound;
+  const resolution = useSlugResolution('company', slug, Boolean(notFound));
 
-  useDocumentTitle(c ? `${c.name}: jobs and profile` : undefined, c ? `${c.name}${c.industry ? `, ${c.industry}` : ''}: open roles, locations and published pay.` : undefined);
+  useDocumentTitle(title, description ?? (c ? `${c.name}: open roles, locations and published pay.` : undefined));
   const url = c ? `${window.location.origin}${paths.company(c.slug)}` : undefined;
   const companySlug = c?.slug ?? null;
   useEffect(() => {
@@ -49,8 +56,7 @@ export default function CompanyDetailPage() {
   }, [companySlug]);
   useSeo({
     canonicalPath: c ? paths.company(c.slug) : undefined,
-    title: c ? `${c.name}: jobs and profile` : undefined,
-    description: c ? c.description : undefined,
+    title, description, ogImage: cover,
     jsonLd: c && url
       ? [
           organizationJsonLd(c, url),
@@ -66,6 +72,7 @@ export default function CompanyDetailPage() {
   if (company.isPending) return <DetailSkeleton />;
   if (company.isError) {
     if (company.error instanceof ApiRequestError && company.error.isNotFound) {
+      if (resolution.data?.status === 'redirect') return <Navigate to={resolution.data.path} replace />;
       return <NotFoundState title="We don’t have this company" description="Browse the company directory to find employers hiring now." links={[{ label: 'All companies', to: ROUTES.companies }]} />;
     }
     return (
@@ -84,11 +91,13 @@ export default function CompanyDetailPage() {
   const social = [
     { label: 'LinkedIn', href: c.socialLinks.linkedin },
     { label: 'X / Twitter', href: c.socialLinks.twitter },
+    { label: 'Official profile', href: c.socialLinks.officialProfile },
   ].filter((l): l is { label: string; href: string } => Boolean(l.href));
 
   return (
     <article className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6">
       <Breadcrumbs className="mb-6" items={[{ label: 'Companies', to: ROUTES.companies }, { label: c.name }]} />
+      {cover && <img className="mb-6 aspect-[4/1] w-full rounded-xl border border-border object-cover" src={cover} alt="" decoding="async" />}
 
       <header className="flex flex-col gap-5 border-b border-border pb-8 sm:flex-row sm:items-start">
         <CompanyLogo name={c.name} logoUrl={c.logoUrl} size="lg" />
@@ -111,6 +120,7 @@ export default function CompanyDetailPage() {
             {c.foundedYear && <Badge variant="secondary">Founded {c.foundedYear}</Badge>}
           </div>
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{c.description ?? 'The company has not added a description yet.'}</p>
+          {!!c.officeLocations?.length && <p className="text-sm text-muted-foreground">Offices · {c.officeLocations.join(', ')}</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {c.website ? (
               <Button asChild variant="outline">
@@ -121,6 +131,7 @@ export default function CompanyDetailPage() {
             ) : (
               <span className="text-sm text-muted-foreground">Website: {NOT_PROVIDED}</span>
             )}
+            {c.careersUrl && <Button asChild variant="outline"><a href={c.careersUrl} target="_blank" rel="noopener noreferrer nofollow"><ExternalLinkIcon /> Careers website</a></Button>}
             {social.map((l) => (
               <Button key={l.label} asChild variant="ghost" size="sm">
                 <a href={l.href} target="_blank" rel="noopener noreferrer nofollow">

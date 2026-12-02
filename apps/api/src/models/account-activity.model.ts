@@ -23,6 +23,7 @@ const accountActivitySchema = new Schema(
 );
 
 accountActivitySchema.index({ account: 1, accountModel: 1, createdAt: -1 });
+accountActivitySchema.index({ accountModel: 1, createdAt: -1, _id: -1 });
 accountActivitySchema.index({ account: 1, accountModel: 1, deviceHash: 1 });
 accountActivitySchema.index({ createdAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });
 
