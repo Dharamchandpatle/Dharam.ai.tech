@@ -237,7 +237,7 @@ function PopularCompanies() {
         id="companies-heading"
         eyebrow="Popular companies"
         title="Employers hiring now"
-        description="Featured employers and companies with open roles on JobSetu."
+        description="Featured employers and companies with open roles on DharamAiTech."
         action={{ label: 'All companies', to: '/companies' }}
       />
       {isError ? (

@@ -1,5 +1,11 @@
 # Security guide
 
+## December 2026 follow-up
+
+Staff sign-in successes and failures now enter the append-only audit collection with result, role snapshot, request ID and a bounded reason code. Credential-like and common personal-information keys are redacted in change sets and metadata. The CSV audit export requires `audit_log:export`, held by Super Admin through `*:manage` by default. Existing audit rows predate these added fields and may show a blank role or inferred success. The audit trail remains best effort: an audit write failure is logged by the API and does not reverse the business transaction. Operators should monitor API errors and investigate missing audit entries. This follow-up is supported by isolated auth/admin tests; it is not an external penetration test.
+
+The 3 December dependency audit initially found a critical `cross-spawn` advisory, a high Zod advisory and a low `esbuild` advisory. A compatible lockfile update resolved `cross-spawn`. `zod@3.25.x` remains flagged for unbounded issue accumulation on large invalid arrays. The API now rejects bodies or queries with arrays over 1,000 elements, excessive nesting or more than 10,000 visited nodes before Zod parsing; the JSON body limit remains 100 KB. This is an application boundary mitigation, not a patched Zod package. Upgrade to a patched Zod 4 release requires a planned schema migration and regression testing. The remaining low `esbuild` advisory is in the Node 20-compatible `tsup` build tool's development dependency; `tsup@9` was evaluated but requires Node 22 and was not retained. Do not expose a development server to untrusted networks.
+
 How JobSetu protects accounts, data and secrets, what operators must do, and what is still open. Test evidence and the list of findings are in `docs/QA_REPORT.md`. This guide describes the design and the operator responsibilities; it does not claim the system has been independently audited or penetration tested.
 
 ---

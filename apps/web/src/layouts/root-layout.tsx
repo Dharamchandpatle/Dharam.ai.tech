@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router';
-import { preferencesCmsSchema, siteMaintenanceSchema, type WebsiteArea } from '@jobsetu/shared';
+import { bannerCmsSchema, preferencesCmsSchema, siteMaintenanceSchema, type WebsiteArea } from '@jobsetu/shared';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { OfflineBanner } from '@/components/layout/offline-banner';
@@ -8,10 +8,10 @@ import { ScrollToTop } from '@/components/layout/scroll-to-top';
 import { SearchProvider } from '@/components/search/global-search';
 import { PageSkeleton } from '@/components/common/skeletons';
 import { initAnalytics, trackPageView } from '@/lib/analytics';
-import { useSiteSettings } from '@/hooks/use-site-settings';
+import { useBranding, useSiteSettings } from '@/hooks/use-site-settings';
 import { API_BASE } from '@/services/api-client';
-import { CmsBannerSlot } from '@/components/layout/cms-banner';
-import { useCmsBranding } from '@/components/layout/cms-branding';
+import { CmsBannerSlot, recordBannerEvent } from '@/components/layout/cms-banner';
+import { FloatingSocialMedia, useSocialMedia } from '@/components/layout/floating-social-media';
 
 function pageArea(pathname: string): WebsiteArea | undefined {
   if (pathname === '/') return 'home';
@@ -30,10 +30,15 @@ function pageArea(pathname: string): WebsiteArea | undefined {
  */
 export function RootLayout() {
   const { pathname, search } = useLocation();
+  const lastCampaign = useRef('');
   const pageRecorded = useRef<string | undefined>(undefined);
   const settings = useSiteSettings().data;
+  const { name } = useBranding();
   const prefs = preferencesCmsSchema.safeParse(settings?.['cms.preferences']).data;
-  const branding = useCmsBranding();
+  const socials = useSocialMedia();
+  const social = /^\/(?:admin|dashboard|account|employer|login|register|verify-email|forgot-password|reset-password)(?:\/|$)/.test(pathname)
+    ? undefined : socials;
+  const desktopSocial = social?.floatingEnabled && social.desktop && social.links.some((link) => link.desktop && link.floating);
   const bannerValue = settings?.['site.announcement'];
   const banner = typeof bannerValue === 'string' ? bannerValue.trim() : '';
   const maintenance = siteMaintenanceSchema.safeParse(settings?.['site.maintenance']).data;
@@ -65,6 +70,21 @@ export function RootLayout() {
     }).catch(() => undefined);
   }, [pathname, search, paused, prefs?.features.websiteAnalytics, settings]);
 
+  useEffect(() => {
+    if (!settings || paused || prefs?.features.websiteAnalytics === false || prefs?.features.promotions === false) return;
+    const query = new URLSearchParams(search);
+    const referral = query.get('ref');
+    const id = referral || query.get('utm_content');
+    if (!id || query.has('token') || !pageArea(pathname)) { lastCampaign.current = ''; return; }
+    const campaign = bannerCmsSchema.safeParse(settings['cms.banners']).data?.items.find(item => item.id === id && item.type === 'promotion');
+    if (!campaign || (!referral && (!campaign.utmCampaign || query.get('utm_campaign') !== campaign.utmCampaign))) return;
+    const destination = campaign.promotionKind === 'sponsored_job' ? `/jobs/${campaign.entitySlug}` :
+      campaign.promotionKind === 'featured_company' ? `/companies/${campaign.entitySlug}` : campaign.cta?.url;
+    if (!destination?.startsWith('/') || pathname !== new URL(destination, window.location.origin).pathname) return;
+    const visit = pathname + search;
+    if (lastCampaign.current !== visit) { lastCampaign.current = visit; recordBannerEvent(id, referral ? 'referral' : 'landing'); }
+  }, [settings, paused, prefs?.features.promotions, prefs?.features.websiteAnalytics, pathname, search]);
+
   // Move focus to the page heading (or <main>) on route change, so screen readers announce the new page.
   useEffect(() => {
     const heading = document.getElementById('page-title') ?? document.getElementById('main');
@@ -73,7 +93,7 @@ export function RootLayout() {
 
   return (
     <SearchProvider>
-      <div className="flex min-h-svh flex-col" style={branding}>
+      <div className="flex min-h-svh flex-col" data-social-room={desktopSocial ? social.position : undefined}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
@@ -87,9 +107,9 @@ export function RootLayout() {
         <main id="main" tabIndex={-1} className="flex-1 outline-none">
           <div key={pathname} className="animate-fade-up">
             {placement && !paused && <div className="mx-auto max-w-[1280px] px-4 sm:px-6"><CmsBannerSlot placement={placement} /></div>}
-            <Suspense fallback={<PageSkeleton />}>
+            <Suspense fallback={<PageSkeleton label={'Loading ' + name} />}>
               {paused ? <section className="mx-auto max-w-xl space-y-3 px-4 py-16" aria-labelledby="maintenance-title">
-                <h1 id="maintenance-title" className="text-2xl font-semibold">JobSetu is under maintenance</h1>
+                <h1 id="maintenance-title" className="text-2xl font-semibold">{name} is under maintenance</h1>
                 <p className="text-muted-foreground">{maintenance.message || 'Job browsing will be available again shortly.'}</p>
                 <Link to="/status" className="inline-block font-medium underline">View system status</Link>
               </section> : <Outlet />}
@@ -97,6 +117,7 @@ export function RootLayout() {
           </div>
         </main>
         <SiteFooter />
+        <FloatingSocialMedia config={social} />
         <ScrollToTop />
         <ScrollRestoration />
       </div>

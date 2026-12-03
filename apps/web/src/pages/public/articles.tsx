@@ -144,6 +144,7 @@ export function ArticlePage() {
             <p key={i}>{p}</p>
           ))}
         </article>
+        <Link className="text-sm underline" to={'/report-job?type=articles&job=' + a.slug}>Report this article</Link>
         {a.officialSourceUrl && <CmsLink href={a.officialSourceUrl} className="text-sm font-semibold text-primary underline">View official source</CmsLink>}
         {!!(a.relatedJobs?.length || a.relatedCompanies?.length) && <section className="space-y-2"><h2 className="font-semibold">Related jobs and companies</h2>
           <ul className="space-y-2 text-sm">{a.relatedJobs?.map((job) => <li key={job.slug}><Link className="underline" to={`/jobs/${job.slug}`}>{job.title}</Link></li>)}

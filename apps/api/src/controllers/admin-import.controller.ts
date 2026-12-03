@@ -1,4 +1,4 @@
-import { adminJobCreateSchema, csvUploadSchema, importSourceCreateSchema, importSourceUpdateSchema, objectIdSchema, stagedApproveSchema, stagedBulkSchema, stagedListQuerySchema, stagedRejectSchema } from '@jobsetu/shared';
+import { IMPORT_FIELDS, adminJobCreateSchema, csvUploadSchema, importSourceCreateSchema, importSourceUpdateSchema, objectIdSchema, stagedApproveSchema, stagedBulkSchema, stagedListQuerySchema, stagedRejectSchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
@@ -10,6 +10,7 @@ import { parseCsvText } from '../services/import/csv';
 import { assertSafeFeedUrl } from '../services/import/connectors';
 import { evaluateRows, previewSource, runSource, stageUpload, summarisePreview, type RunError } from '../services/import/pipeline.service';
 import { stagingService } from '../services/import/staging.service';
+import { runWhenDue } from '../jobs/task-lease';
 import { checkApplicationLinks, closingSoonCount, runAutomationPass } from '../services/import/automation.service';
 import { createJobManually } from '../services/admin-job-create.service';
 import { ImportRun, JobSource, Job, SchedulerRun, StagedJob } from '../models';
@@ -177,7 +178,7 @@ export const adminImportController = {
         status: r.status,
         sourceName: r.sourceName,
         sourceIdentifier: r.sourceIdentifier,
-        fields: r.fields,
+        fields: r.fields, retryFields: r.status === 'invalid' ? r.retryFields : undefined,
         issues: r.issues,
         duplicateOf: (r.duplicateOf ?? []).map((d) => ({ job: String(d.job), reason: d.reason })),
         sourceUrl: r.sourceUrl,
@@ -188,10 +189,31 @@ export const adminImportController = {
     );
   },
 
+  async retryRow(req: Request, res: Response) {
+    const { id } = idParams.parse(req.params);
+    const { fields } = z.object({ fields: z.record(z.enum(IMPORT_FIELDS), z.string().max(20000)) }).strict().parse(req.body);
+    const row = await StagedJob.findById(id).lean();
+    if (!row) throw ApiError.notFound('Staged listing');
+    if (row.status !== 'invalid') throw ApiError.conflict('Only invalid records can be retried.');
+    const raw = { ...fields, sourceIdentifier: row.sourceIdentifier };
+    const headers = Object.keys(raw);
+    const [result] = await evaluateRows({ rows: [raw], headers, malformed: [] }, Object.fromEntries(headers.map(key => [key,key])),
+      row.retryDefaults ?? {}, row.source ?? null, new Date());
+    if (!result?.candidate) throw ApiError.badRequest('Missing import fields.');
+    const changed = await StagedJob.updateOne({ _id: id, status: 'invalid', lastSeenAt: row.lastSeenAt, run: row.run }, { $set: {
+      fields: result.candidate, issues: result.issues, status: result.status, lastSeenAt: new Date(), retryFields: result.status === 'invalid' ? raw : null,
+      duplicateOf: result.duplicates.map(d => ({ job: d.job, reason: d.reason })),
+    } });
+    if (!changed.matchedCount) throw ApiError.conflict('This staged listing changed. Refresh and retry.');
+    const staff = staffOf(res);
+    await recordAudit({ actor: { kind: 'Admin', id: staff.id }, action: 'import.retry_row', resource: { type: 'StagedJob', id } });
+    sendSuccess(res, { status: result.status, issues: result.issues });
+  },
   async approve(req: Request, res: Response) {
     const { id } = idParams.parse(req.params);
     const body = stagedApproveSchema.parse(req.body ?? {});
     const staff = staffOf(res);
+    if (!hasPermission(staff.perms, 'job:publish')) throw ApiError.forbidden('Publishing an import requires job:publish.');
     sendSuccess(res, await stagingService.approve(id, body, { id: staff.id, email: staff.email }, ctxOf(req, res)));
   },
 
@@ -205,6 +227,7 @@ export const adminImportController = {
   async bulk(req: Request, res: Response) {
     const body = stagedBulkSchema.parse(req.body ?? {});
     const staff = staffOf(res);
+    if (body.action === 'approve' && !hasPermission(staff.perms, 'job:publish')) throw ApiError.forbidden('Publishing imports requires job:publish.');
     sendSuccess(res, await stagingService.bulk(body.ids, body.action, body.reason, { id: staff.id, email: staff.email }, ctxOf(req, res)));
   },
 
@@ -245,7 +268,7 @@ export const adminImportController = {
   async health(_req: Request, res: Response) {
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 60 * 60_000);
-    const [sources, stagedCounts, failedRuns, brokenLinks, brokenTop, closingSoon, scheduledDrafts, unverifiedImported, tasks] = await Promise.all([
+    const [sources, stagedCounts, failedRuns, brokenLinks, brokenTop, closingSoon, scheduledDrafts, unverifiedImported, staleImported, tasks] = await Promise.all([
       JobSource.find({}).sort({ name: 1 }).select('name enabled nextRunAt health frequencyMinutes').lean(),
       StagedJob.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
       ImportRun.countDocuments({ status: 'failed', createdAt: { $gte: since } }),
@@ -254,6 +277,7 @@ export const adminImportController = {
       closingSoonCount(now),
       Job.countDocuments({ status: { $in: ['draft', 'approved'] }, publishAt: { $ne: null } }),
       Job.countDocuments({ source: 'import', 'attribution.verification': 'unverified', status: 'published' }),
+      Job.countDocuments({ source: 'import', status: 'published', 'attribution.lastSeenInSourceAt': { $lt: new Date(now.getTime() - 30 * 86400000) } }),
       SchedulerRun.find().sort({ task: 1 }).select('task status completedAt durationMs').lean(),
     ]);
     sendSuccess(res, {
@@ -264,6 +288,7 @@ export const adminImportController = {
       applicationLinks: { broken: brokenLinks, sample: brokenTop.map((j) => ({ title: j.title, slug: j.slug, applyUrl: j.applyUrl })) },
       closingSoon,
       scheduledDrafts,
+      staleImported,
       importedUnverifiedLive: unverifiedImported,
       tasks: tasks.map(({ task, status, completedAt, durationMs, _id }) => ({ id: String(_id), task, status, completedAt, durationMs })),
     });
@@ -272,7 +297,9 @@ export const adminImportController = {
   /** Runs the same automatic steps the background scheduler runs, now. Safe to repeat. */
   async automation(req: Request, res: Response) {
     const staff = staffOf(res);
-    const report = await runAutomationPass(new Date());
+    const claim = await runWhenDue('Publishing and maintenance', 600_000, () => runAutomationPass(new Date()), true);
+    if (!claim.acquired) throw ApiError.conflict('A maintenance pass is already running.');
+    const report = claim.result;
     await recordAudit({ actor: { kind: 'Admin', id: staff.id, email: staff.email }, action: 'import.automation_run', resource: { type: 'JobSource', id: staff.id }, changes: { after: { published: report.published, archived: report.archived } }, context: ctxOf(req, res) });
     sendSuccess(res, report);
   },
@@ -301,6 +328,8 @@ export const adminImportController = {
   },
 
   async checkLinks(req: Request, res: Response) {
-    sendSuccess(res, await checkApplicationLinks(new Date(), 25));
+    const claim = await runWhenDue('Publishing and maintenance', 0, () => checkApplicationLinks(new Date(), 25), true);
+    if (!claim.acquired) throw ApiError.conflict('A maintenance pass is already running.');
+    sendSuccess(res, claim.result);
   },
 };

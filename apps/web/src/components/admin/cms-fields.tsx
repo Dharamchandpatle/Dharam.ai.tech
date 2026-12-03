@@ -1,5 +1,5 @@
 import { BANNER_PLACEMENTS, BANNER_TYPES, CMS_DEVICES, CMS_INTERNAL_LINKS, HOME_COMPONENTS, HOME_JOB_COMPONENTS, type BannerCms,
-  type BrandingCms, type CmsBanner, type FooterCms, type HomeCms, type HomeCmsSection, type NavigationCms, type PreferencesCms, type StaticPageCms } from '@jobsetu/shared';
+  SOCIAL_PLATFORMS, type SocialMediaCms, type SocialMediaLink, type BrandingCms, type CmsBanner, type FooterCms, type HomeCms, type HomeCmsSection, type NavigationCms, type PreferencesCms, type StaticPageCms } from '@jobsetu/shared';
 import { useId, type ReactNode } from 'react';
 import { humanize } from '@/components/admin/admin-data';
 import { MediaPicker } from '@/components/admin/media-picker';
@@ -203,11 +203,9 @@ export function FooterFields({ value, onChange }: { value: FooterCms; onChange: 
       <ImageField title="Footer logo URL" value={value.logo} onChange={(logo) => change({ logo })} />
       <TextField title="Support email" type="email" value={value.supportEmail} onChange={(supportEmail) => change({ supportEmail: supportEmail || null })} length={254} />
       <TextField title="Copyright line" value={value.copyright} onChange={(copyright) => change({ copyright })} length={140} />
-      <TextField title="WhatsApp community URL" value={value.whatsapp} onChange={(whatsapp) => change({ whatsapp: whatsapp || null })} length={500} />
-      <TextField title="Telegram community URL" value={value.telegram} onChange={(telegram) => change({ telegram: telegram || null })} length={500} />
     </div>
     <Check title="Show the newsletter signup" value={value.newsletter} onChange={(newsletter) => change({ newsletter })} />
-    <LinkList title="Social profiles" value={value.socials} onChange={(socials) => change({ socials })} />
+    <p className="text-sm text-muted-foreground">Manage community profiles and footer social links in Social Media Settings.</p>
     <h4 className="font-medium">Footer link groups</h4>
     {value.groups.map((group, index) => <details key={index} className="space-y-2 rounded-lg border p-3">
       <summary className="cursor-pointer text-sm font-semibold">{group.title || `Link group ${index + 1}`}</summary>
@@ -245,6 +243,14 @@ export function BannerFields({ value, onChange }: { value: BannerCms; onChange: 
             <ImageField title="Mobile image URL" value={item.mobileImage} onChange={(mobileImage) => change({ mobileImage })} />
             <TextField title="Image alt text" value={item.imageAlt} onChange={(imageAlt) => change({ imageAlt })} length={200} />
             <Choice title="Type" options={BANNER_TYPES} value={item.type} onChange={(type) => change({ type })} />
+            {item.type === 'promotion' && <>
+              <TextField title="Campaign name" value={item.campaign ?? ''} onChange={campaign => change({ campaign })} />
+              <TextField title="Advertiser" value={item.advertiser ?? ''} onChange={advertiser => change({ advertiser })} />
+              <p className="break-all text-sm">Referral link · {window.location.origin}/?ref={item.id}</p>
+              <TextField title="UTM campaign" value={item.utmCampaign ?? ''} onChange={utmCampaign => change({ utmCampaign })} />
+              <Choice title="Promoted content" options={['advertisement', 'sponsored_job', 'featured_company']} value={item.promotionKind ?? 'advertisement'} onChange={promotionKind => change({ promotionKind })} />
+              {item.promotionKind && item.promotionKind !== 'advertisement' && <TextField title="Published job or company slug" value={item.entitySlug ?? ''} onChange={entitySlug => change({ entitySlug: entitySlug || undefined })} />}
+            </>}
             <Choice title="Placement" options={BANNER_PLACEMENTS} value={item.placement} onChange={(placement) => change({ placement })} />
             <Choice title="Audience" options={['everyone', 'guests', 'job_seekers', 'employers']} value={item.audience} onChange={(audience) => change({ audience })} />
             <Choice title="Devices" options={CMS_DEVICES} value={item.device} onChange={(device) => change({ device })} />
@@ -271,8 +277,12 @@ export function BrandingFields({ value, onChange }: { value: BrandingCms; onChan
         ['contact', 'Contact information', 200], ['metaTitle', 'Default SEO title', 70], ['metaDescription', 'Default SEO description', 170],
       ] as const).map(([key, title, length]) => <TextField key={key} title={title} length={length} value={value[key]} onChange={(entry) => onChange({ ...value, [key]: entry })} />)}
       <TextField title="Support email" type="email" value={value.supportEmail} onChange={(supportEmail) => onChange({ ...value, supportEmail: supportEmail || null })} length={254} />
-      {([['logo', 'Logo URL'], ['darkLogo', 'Dark mode logo URL'], ['favicon', 'Favicon URL'], ['socialImage', 'Default social sharing image URL']] as const)
-        .map(([key, title]) => <ImageField key={key} title={title} value={value[key]} onChange={(entry) => onChange({ ...value, [key]: entry })} />)}
+      {([['logo', 'Logo URL'], ['darkLogo', 'Dark mode logo'], ['mobileLogo', 'Mobile logo'], ['favicon', 'Favicon URL'], ['socialImage', 'Default social sharing image URL']] as const)
+        .map(([key, title]) => <ImageField key={key} title={title} value={value[key] ?? null} onChange={(entry) => onChange({ ...value, [key]: entry })} />)}
+      <TextField title="Google Search Console verification token" value={value.googleVerification ?? ''} onChange={(googleVerification) => onChange({ ...value, googleVerification })} />
+      <TextField title="Bing verification token" value={value.bingVerification ?? ''} onChange={(bingVerification) => onChange({ ...value, bingVerification })} />
+      <TextField title="Home breadcrumb label" value={value.homeBreadcrumb ?? ''} onChange={(homeBreadcrumb) => onChange({ ...value, homeBreadcrumb })} />
+      <TextField title="Additional robots.txt exclusions (one path per line)" multiline length={4000} value={(value.disallowPaths ?? []).join('\n')} onChange={(s) => onChange({ ...value, disallowPaths: s ? s.split('\n') : [] })} />
       {([['primary', 'Primary color'], ['secondary', 'Secondary color']] as const).map(([key, title]) =>
         <TextField key={key} title={`${title} (hex)`} value={value[key]} length={7} onChange={(entry) => onChange({ ...value, [key]: entry || null })} />)}
     </div>
@@ -309,4 +319,40 @@ export function PreferencesFields({ value, onChange }: { value: PreferencesCms; 
     <Check title="Record public website page opens and banner engagement" value={value.features.websiteAnalytics}
       onChange={(websiteAnalytics) => onChange({ ...value, features: { ...value.features, websiteAnalytics } })} />
   </Section>;
+}
+
+export function SocialMediaFields({ value, onChange }: { value: SocialMediaCms; onChange: Change<SocialMediaCms> }) {
+  const change = (patch: Partial<SocialMediaCms>) => onChange({ ...value, ...patch });
+  return <div className="space-y-4">
+    <Section title="Floating sidebar">
+      <div className={grid}>
+        <Choice title="Sidebar position" options={['right', 'left'] as const} value={value.position} onChange={(position) => change({ position })} />
+        <Check title="Enable floating social sidebar" value={value.floatingEnabled} onChange={(floatingEnabled) => change({ floatingEnabled })} />
+        <Check title="Default to expanded on desktop" value={value.defaultExpanded} onChange={(defaultExpanded) => change({ defaultExpanded })} />
+        <Check title="Show sidebar on desktop" value={value.desktop} onChange={(desktop) => change({ desktop })} />
+        <Check title="Show social button on mobile" value={value.mobile} onChange={(mobile) => change({ mobile })} />
+      </div>
+    </Section>
+    <Section title="Social profiles">
+      <p className="text-sm text-muted-foreground">Use the HTTPS address of each profile. Enable it and publish to make it visible.</p>
+      {value.links.map((link, index) => {
+        const update = (patch: Partial<SocialMediaLink>) => change({ links: updateAt(value.links, index, { ...link, ...patch }) });
+        return <details key={link.platform} className="space-y-3 rounded-lg border p-3">
+          <summary className="cursor-pointer font-medium">{SOCIAL_PLATFORMS[link.platform]}</summary>
+          <div className={grid}>
+            <TextField title="Platform name" value={link.name} onChange={(name) => update({ name })} length={40} />
+            <TextField title="Social media URL" type="url" value={link.url} onChange={(url) => update({ url: url || null })} length={500} />
+            <TextField title="Tooltip text" value={link.tooltip} onChange={(tooltip) => update({ tooltip })} length={80} />
+            <label className="space-y-1 text-sm font-medium">Display order<Input type="number" min={0} max={999} value={link.order} onChange={(event) => update({ order: Number(event.target.value) })} /></label>
+            <Check title="Enable platform" value={link.enabled} onChange={(enabled) => update({ enabled })} />
+            <Check title="Open in new tab" value={link.openInNewTab} onChange={(openInNewTab) => update({ openInNewTab })} />
+            <Check title="Show on desktop" value={link.desktop} onChange={(desktop) => update({ desktop })} />
+            <Check title="Show on mobile" value={link.mobile} onChange={(mobile) => update({ mobile })} />
+            <Check title="Show in footer" value={link.footer} onChange={(footer) => update({ footer })} />
+            <Check title="Show in floating sidebar" value={link.floating} onChange={(floating) => update({ floating })} />
+          </div>
+        </details>;
+      })}
+    </Section>
+  </div>;
 }

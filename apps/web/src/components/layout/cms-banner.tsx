@@ -17,12 +17,12 @@ function isDismissed(item: CmsBanner) {
   try { return sessionStorage.getItem(hiddenKey(item)) === '1'; } catch { return false; }
 }
 
-function emit(id: string, event: 'impression' | 'click') {
+export function recordBannerEvent(id: string, event: 'impression' | 'click' | 'landing' | 'referral') {
   const privacy = navigator as Navigator & { globalPrivacyControl?: boolean };
   if (privacy.globalPrivacyControl || privacy.doNotTrack === '1') return;
   void fetch(`${API_BASE}/api/v1/analytics/banner`, {
     method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer',
-    body: JSON.stringify({ id, event }), keepalive: true,
+    body: JSON.stringify({ id, event, ...(['landing', 'referral'].includes(event) ? { path: location.pathname } : {}) }), keepalive: true,
   }).catch(() => undefined);
 }
 
@@ -36,7 +36,7 @@ function Banner({ item, preview, track }: { item: CmsBanner; preview: boolean; t
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting && !recorded.current) {
         recorded.current = true;
-        emit(item.id, 'impression');
+        recordBannerEvent(item.id, 'impression');
         observer.disconnect();
       }
     });
@@ -44,6 +44,17 @@ function Banner({ item, preview, track }: { item: CmsBanner; preview: boolean; t
     return () => observer.disconnect();
   }, [dismissed, item.id, preview, track]);
   if (dismissed) return null;
+  let destination = item.cta?.url;
+  const promoted = item.type === 'promotion' && item.entitySlug && item.promotionKind !== 'advertisement' && item.promotionKind;
+  if (promoted) destination = '/' + (promoted === 'sponsored_job' ? 'jobs/' : 'companies/') + item.entitySlug;
+  if (destination && item.type === 'promotion' && item.utmCampaign) {
+    const url = new URL(destination, window.location.origin);
+    url.searchParams.set('utm_source', 'jobsetu');
+    url.searchParams.set('utm_medium', 'sponsored');
+    url.searchParams.set('utm_campaign', item.utmCampaign);
+    url.searchParams.set('utm_content', item.id);
+    destination = destination.startsWith('/') ? url.pathname + url.search + url.hash : url.href;
+  }
   const asset = item.image ?? item.mobileImage;
   const compact = item.placement === 'announcement_bar' || item.placement === 'sidebar';
   return <aside ref={observed} aria-label={kinds[item.type]}
@@ -54,7 +65,7 @@ function Banner({ item, preview, track }: { item: CmsBanner; preview: boolean; t
     </picture>}
     <div className="flex min-w-0 items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
-        <p className="text-xs font-medium text-muted-foreground">{kinds[item.type]}</p>
+        <p className="text-xs font-medium text-muted-foreground">{kinds[item.type]}{item.type === 'promotion' && item.advertiser ? ' · ' + item.advertiser : ''}</p>
         <p className="break-words font-semibold">{item.title}</p>
         {item.description && <p className="break-words text-sm text-muted-foreground">{item.description}</p>}
       </div>
@@ -63,9 +74,9 @@ function Banner({ item, preview, track }: { item: CmsBanner; preview: boolean; t
         setDismissed(true);
       }}><XIcon /></Button>}
     </div>
-    {item.cta && <Button size="sm" variant="outline" asChild className="mt-3">
-      <CmsLink href={item.cta.url} rel={item.type === 'promotion' ? 'sponsored noopener noreferrer' : undefined}
-        onClick={() => { if (!preview && track) emit(item.id, 'click'); }}>{item.cta.label}</CmsLink>
+    {destination && <Button size="sm" variant="outline" asChild className="mt-3">
+      <CmsLink href={destination} rel={item.type === 'promotion' ? 'sponsored noopener noreferrer' : undefined}
+        onClick={() => { if (!preview && track) recordBannerEvent(item.id, 'click'); }}>{item.cta?.label || (promoted === 'sponsored_job' ? 'View job' : 'View company')}</CmsLink>
     </Button>}
   </aside>;
 }

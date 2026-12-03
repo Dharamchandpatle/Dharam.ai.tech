@@ -4,7 +4,7 @@ import type { Types } from 'mongoose';
 import { createApp } from '../src/app';
 import { seedDatabase } from '../src/db/seed';
 import { syncRbac } from '../src/db/rbac';
-import { Admin, Application, Job, JobAlert, NotificationDelivery, Role, SavedJob, User, Announcement } from '../src/models';
+import { Notification, Admin, Application, Job, JobAlert, NotificationDelivery, Role, SavedJob, User, Announcement } from '../src/models';
 import { mailOutbox, setMailProviderForTests, type MailProvider } from '../src/services/mail/mail.service';
 import { alertService } from '../src/services/alert.service';
 import { savedJobService } from '../src/services/saved-job.service';
@@ -15,6 +15,35 @@ import { signUp, cookieHeader, cookies, PASSWORD, CHROME_UA } from './helpers';
 import { hashPassword } from '../src/utils/password';
 
 const app = createApp();
+it('sends staff tests to the current account and checks permission before using the test transport', async () => {
+  const body = { title: 'Staff preview', body: 'A test of the editor message preview.' };
+  const catalog = '/api/v1/admin/notifications/templates';
+  const input = { ...body, name: 'Release preview' };
+  const saved = await request(app).post(catalog).set('Origin', WEB).set('Cookie', staffCookie).send(input).expect(201);
+  const item = catalog + '/' + saved.body.data.id;
+  await request(app).patch(item).set('Origin', WEB).set('Cookie', staffCookie).send({ ...input, title: 'Edited preview' }).expect(200);
+  expect((await request(app).get(catalog).set('Cookie', staffCookie).expect(200)).body.data).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Edited preview' })]));
+  await request(app).delete(item).set('Origin', WEB).set('Cookie', staffCookie).expect(204);
+  const endpoint = '/api/v1/admin/notifications/test-email';
+  await request(app).post(endpoint).set('Origin',WEB).set('Cookie',analystCookie).send(body).expect(403);
+  await request(app).post(endpoint).set('Origin',WEB).set('Cookie',staffCookie).send({ ...body, to: 'elsewhere@example.test' }).expect(422);
+  const result = await request(app).post(endpoint).set('Origin',WEB).set('Cookie',staffCookie).send(body).expect(200);
+  expect(result.body.data.provider).toBe('memory');
+  expect(mailOutbox.some(m => m.tag === 'staff_test')).toBe(true);
+});
+it('requires current consent for in-app and queued marketing', async () => {
+  const seeker = await verifiedSeeker('withdraw-consent@example.test');
+  await User.updateOne({ _id: seeker.id }, { $set: { 'consent.marketingEmails': true,'notificationSettings.categories.marketing': true } });
+  await enqueue({ key: 'withdraw-before-send', recipient: seeker.id, recipientModel: 'User', category: 'marketing', message: { subject:'Promotion', html:'', text:'Offer' } });
+  await User.updateOne({ _id: seeker.id }, { $set: { 'consent.marketingEmails': false } });
+  const actor = await Admin.findOne({ status:'active' }).lean();
+  await campaignService.create({ title:'Consent regression', body:'A marketing campaign for this isolated test.', category:'marketing', audience:'all_seekers', sendNow:true,
+    channels:{ inApp:true,email:false } }, { id:String(actor!._id),email:actor!.email });
+  await campaignService.runDue();
+  expect(await Notification.countDocuments({ recipient: seeker.id, title:'Consent regression' })).toBe(0);
+  await processQueue(new Date(), 200, async () => ({ ok: true, error: null, provider:'memory' }));
+  expect((await NotificationDelivery.findOne({ key:'withdraw-before-send' }))?.suppressedReason).toBe('no_consent');
+});
 const WEB = 'http://localhost:5173';
 const HOUR = 3_600_000;
 const DAY = 86_400_000;

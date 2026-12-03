@@ -1,5 +1,5 @@
-import { ChevronDownIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronDownIcon, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 
@@ -15,6 +15,8 @@ export function NavDropdown({
   align = 'left',
   className,
   compact = false,
+  icon: Icon,
+  panelClassName,
 }: {
   label: string;
   active: boolean;
@@ -22,6 +24,8 @@ export function NavDropdown({
   align?: 'left' | 'right';
   className?: string;
   compact?: boolean;
+  icon?: LucideIcon;
+  panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -33,6 +37,29 @@ export function NavDropdown({
   // Close on route change, so a menu never stays open after a link is followed.
   useEffect(() => setOpen(false), [pathname, search]);
 
+  useLayoutEffect(() => {
+    const menu = panel.current;
+    if (!open || !menu) return;
+    let offset = 0;
+    const fit = () => {
+      const bounds = menu.getBoundingClientRect();
+      const left = bounds.left - offset;
+      const right = bounds.right - offset;
+      const edge = 12;
+      offset = Math.max(edge - left, Math.min(0, document.documentElement.clientWidth - edge - right));
+      menu.style.translate = offset + 'px';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(menu);
+    if (root.current) observer.observe(root.current);
+    window.addEventListener('resize', fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: PointerEvent) => {
@@ -42,10 +69,14 @@ export function NavDropdown({
     return () => document.removeEventListener('pointerdown', onPointer);
   }, [open]);
 
-  const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled])') ?? []);
+  const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), summary') ?? [])
+    .filter((element) => element.getClientRects().length > 0);
 
   const onTriggerKey = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Escape' && open) {
+      e.stopPropagation();
+      setOpen(false);
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
       requestAnimationFrame(() => items()[0]?.focus());
@@ -75,21 +106,26 @@ export function NavDropdown({
   };
 
   return (
-    <div ref={root} className={cn('relative', className)}>
+    <div ref={root} className={cn('relative', className)} onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
       <button
         ref={trigger}
         type="button"
+        aria-label={Icon ? label : undefined}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onTriggerKey}
         className={cn(
           'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40',
-          active || open ? 'bg-primary-soft text-primary' : 'text-muted-foreground',
+          active || open ? 'bg-primary-soft text-foreground' : 'text-muted-foreground',
+          Icon && 'h-10 min-w-10 justify-center',
         )}
       >
-        {compact ? <span className="max-w-28 truncate">{label}</span> : label}
-        <ChevronDownIcon className={cn('size-4 transition-transform duration-200', open && 'rotate-180')} aria-hidden />
+        {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
+        {compact || Icon ? <span className={cn("max-w-28 truncate", Icon && "hidden min-[1440px]:inline")}>{label}</span> : label}
+        <ChevronDownIcon className={cn('size-4 shrink-0 transition-transform duration-200', open && 'rotate-180', Icon && 'hidden min-[1440px]:inline')} aria-hidden />
       </button>
       {open && (
         <div
@@ -101,9 +137,10 @@ export function NavDropdown({
             if ((e.target as HTMLElement).closest('a')) setOpen(false);
           }}
           className={cn(
-            'absolute top-full z-50 mt-2 animate-fade-up rounded-xl border border-border bg-popover p-4 shadow-pop',
+            'absolute top-full z-50 mt-2 max-h-[min(70dvh,36rem)] animate-fade-up overflow-y-auto rounded-xl border border-border bg-popover p-4 shadow-pop',
             compact ? 'w-64 max-w-[calc(100vw-2rem)]' : 'w-[min(42rem,calc(100vw-2rem))]',
             align === 'right' ? 'right-0' : 'left-0',
+            panelClassName,
           )}
         >
           {children}
@@ -114,11 +151,11 @@ export function NavDropdown({
 }
 
 /** Heading and link list used inside dropdown panels. */
-export function MenuColumn({ title, children }: { title: string; children: ReactNode }) {
+export function MenuColumn({ title, children, listClassName }: { title: string; children: ReactNode; listClassName?: string }) {
   return (
     <div className="min-w-0">
       <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>
-      <ul className="space-y-0.5">{children}</ul>
+      <ul className={cn("space-y-0.5", listClassName)}>{children}</ul>
     </div>
   );
 }

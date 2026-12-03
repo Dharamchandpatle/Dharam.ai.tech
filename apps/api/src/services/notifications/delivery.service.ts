@@ -50,7 +50,7 @@ export interface EnqueueResult {
   deferredUntil?: Date;
 }
 
-type Prefs = {
+export type Prefs = {
   status?: string;
   emailVerifiedAt?: Date | null;
   consent?: { marketingEmails?: boolean };
@@ -198,7 +198,7 @@ export async function processQueue(now = new Date(), limit = 200, deliver: (m: M
       },
       { $set: { status: 'sending', nextAttemptAt: new Date(now.getTime() + LEASE_MINUTES * 60_000) } },
       { sort: { nextAttemptAt: 1 }, new: true },
-    ).lean<{ _id: Types.ObjectId; recipient: Types.ObjectId; recipientModel: 'User' | 'Employer'; message: { subject: string; html: string; text: string } | null; category: string; attempts: number } | null>();
+    ).lean<{ _id: Types.ObjectId; recipient: Types.ObjectId; recipientModel: 'User' | 'Employer'; message: { subject: string; html: string; text: string } | null; category: NotificationCategory; transactional: boolean; attempts: number } | null>();
     if (!row) break;
 
     const person = await recipientFor(row.recipientModel, String(row.recipient));
@@ -207,9 +207,10 @@ export async function processQueue(now = new Date(), limit = 200, deliver: (m: M
       result.suppressed++;
       continue;
     }
-    if (row.category === 'newsletter' && (!person.emailVerifiedAt || !categoryAllowed(person, 'newsletter').allowed)) {
+    const allowed = categoryAllowed(person, row.category);
+    if (!row.transactional && (!person.emailVerifiedAt || !allowed.allowed)) {
       await NotificationDelivery.updateOne({ _id: row._id }, { $set: {
-        status: 'suppressed', suppressedReason: person.emailVerifiedAt ? 'unsubscribed' : 'email_not_verified', message: null,
+        status: 'suppressed', suppressedReason: person.emailVerifiedAt ? allowed.reason : 'email_not_verified', message: null,
       } });
       result.suppressed++;
       continue;
@@ -249,4 +250,4 @@ export async function recordClick(token: string, now = new Date()): Promise<stri
 }
 
 /** A tracked link for a delivery. The link itself is the platform page, so the click leads there after being counted. */
-export const trackedUrl = (deliveryId: string) => `${env.WEB_APP_URL.replace(/\/$/, '')}/api/v1/notifications/click?t=${encodeURIComponent(clickToken(deliveryId))}`;
+export const trackedUrl = (deliveryId: string) => `${(env.PUBLIC_API_ORIGIN || env.WEB_APP_URL).replace(/\/$/, '')}/api/v1/notifications/click?t=${encodeURIComponent(clickToken(deliveryId))}`;

@@ -1,3 +1,4 @@
+import { runWhenDue } from './task-lease';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { SchedulerRun } from '../models';
@@ -11,6 +12,8 @@ import { campaignService } from '../services/notifications/campaigns.service';
 import { newsletterService } from '../services/notifications/newsletter.service';
 
 const timers: NodeJS.Timeout[] = [];
+
+export const isSchedulerRunning = () => timers.length > 0;
 
 async function runExpireJobs() {
   const expired = await jobService.expireOverdue();
@@ -61,15 +64,21 @@ function every(name: string, minutes: number, task: () => Promise<unknown>) {
       logger.error({ err, task: name }, 'Scheduled task failed');
     }
     try {
-      await SchedulerRun.updateOne({ task: name }, { $set: { status, completedAt: new Date(), durationMs: Math.round(performance.now() - started) } }, { upsert: true });
+      const completedAt = new Date();
+      await SchedulerRun.updateOne({ task: name }, { $set: {
+        status, completedAt, durationMs: Math.round(performance.now() - started),
+        ...(status === 'succeeded' ? { lastSucceededAt: completedAt } : { lastFailedAt: completedAt }),
+      } }, { upsert: true });
     } catch {
       logger.warn({ task: name }, 'Could not record scheduled task result');
     } finally {
       running = false;
     }
   }
-  void tick();
-  const timer = setInterval(() => { void tick(); }, minutes * 60_000);
+  const interval = minutes * 60_000;
+  const claim = () => { void runWhenDue(name, interval, tick).catch((err) => logger.error({ task: name, err }, 'Scheduled task lock failed')); };
+  claim();
+  const timer = setInterval(claim, interval);
   timer.unref();
   timers.push(timer);
 }

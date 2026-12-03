@@ -39,6 +39,13 @@ describe('HTTP hardening headers', () => {
 });
 
 describe('injection and malformed input', () => {
+  it('rejects oversized arrays before schema validation', async () => {
+    const res = await request(app).post('/api/v1/auth/login').set('Origin', WEB)
+      .send({ email: Array.from({ length: 1_001 }, () => 0), password: PASSWORD, accountType: 'admin' })
+      .expect(413);
+    expect(res.body.error.code).toBe('BAD_REQUEST');
+  });
+
   it('refuses an operator object in place of an email (NoSQL injection through the login body)', async () => {
     const res = await request(app)
       .post('/api/v1/auth/login')

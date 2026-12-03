@@ -2,7 +2,10 @@ import { announcementCreateSchema, announcementListQuerySchema, notificationAnal
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env';
-import { Announcement } from '../models';
+import { recordAudit } from '../services/audit.service';
+import { renderNotificationEmail } from '../services/notifications/render';
+import { deliverMessage } from '../services/mail/mail.service';
+import { Announcement, MessageTemplate } from '../models';
 import { applyUnsubscribe, campaignService } from '../services/notifications/campaigns.service';
 import { recordClick } from '../services/notifications/delivery.service';
 import { notificationAnalytics } from '../services/notifications/analytics.service';
@@ -25,7 +28,34 @@ const userOf = (req: Request) => {
   return req.auth.sub;
 };
 
+const templateContent = z.object({ title: z.string().trim().min(5).max(140), body: z.string().trim().min(20).max(4000) });
 export const notificationController = {
+  async templates(_req: Request, res: Response) {
+    const rows = await MessageTemplate.find().sort({ name: 1 }).select('name title body').lean();
+    sendSuccess(res, rows.map(row => ({ id: String(row._id), name: row.name, title: row.title, body: row.body })));
+  },
+  async saveTemplate(req: Request, res: Response) {
+    const input = templateContent.extend({ name: z.string().trim().min(2).max(80) }).strict().parse(req.body);
+    const id = req.params.id ? objectIdSchema.parse(req.params.id) : undefined;
+    const row = id ? await MessageTemplate.findByIdAndUpdate(id, { $set: input }, { new: true, runValidators: true }) : await MessageTemplate.create(input);
+    if (!row) throw ApiError.notFound('Message template');
+    await recordAudit({ actor: { kind: 'Admin', ...staffOf(res) }, action: 'notification.template_save', resource: { type: 'MessageTemplate', id: row._id } });
+    sendSuccess(res, { id: String(row._id) }, id ? 200 : 201);
+  },
+  async removeTemplate(req: Request, res: Response) {
+    const id = objectIdSchema.parse(req.params.id);
+    if (!(await MessageTemplate.deleteOne({ _id: id })).deletedCount) throw ApiError.notFound('Message template');
+    await recordAudit({ actor: { kind: 'Admin', ...staffOf(res) }, action: 'notification.template_remove', resource: { type: 'MessageTemplate', id } });
+    res.status(204).end();
+  },
+  async testEmail(req: Request, res: Response) {
+    const input = templateContent.strict().parse(req.body);
+    const staff = staffOf(res);
+    const message = renderNotificationEmail({ heading: input.title, intro: input.body, unsubscribeUrl: null, reason: 'You requested this test from the staff console.' });
+    const outcome = await deliverMessage({ to: staff.email, ...message, tag: 'staff_test' });
+    if (!outcome.ok) throw ApiError.unavailable('The email provider declined the test.');
+    sendSuccess(res, { provider: outcome.provider });
+  },
   /** One-click unsubscribe from an email. Confirms in plain HTML so it works in any mail client's link handling. */
   async unsubscribeGet(req: Request, res: Response) {
     const { token } = unsubscribeSchema.parse({ token: String(req.query.token ?? '') });
@@ -94,6 +124,12 @@ export const notificationController = {
 
   // ----- administration -----
 
+  async unsubscribeSubscriber(req: Request, res: Response) {
+    const id = objectIdSchema.parse(req.params.id);
+    await newsletterService.update(id, false);
+    await recordAudit({ actor: { kind: 'Admin', ...staffOf(res) }, action: 'newsletter.unsubscribe', resource: { type: 'User', id } });
+    res.status(204).end();
+  },
   async newsletterSubscribers(req: Request, res: Response) {
     const { page, limit } = paginationQuerySchema.parse(req.query);
     const result = await newsletterService.list(page, limit);

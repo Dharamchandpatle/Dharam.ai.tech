@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { csvUploadSchema, IMPORT_FIELDS, importSourceCreateSchema, PUBLISH_POLICIES, STAGED_STATUSES, type CsvUploadInput, type ImportSourceCreateInput } from '@jobsetu/shared';
-import { useState } from 'react';
+import { readImportFile } from '@/lib/import-workbook';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminPagination, AdminTable, humanize, MutationFeedback, QueryContent, StaffPermission, useAdminFilters } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
@@ -18,9 +19,9 @@ type Source = Omit<ImportSourceCreateInput, 'windowStartHour' | 'windowEndHour' 
 };
 type Run = { id: string; sourceName: string; status: string; counts: Counts; startedAt: string; errorCount: number; error: string | null };
 type Issue = { field: string; message: string; severity: string };
-type Staged = { id: string; status: string; sourceName: string; fields: { title?: string; companyName?: string }; issues: Issue[]; duplicateOf: { job: string; reason: string }[] };
+type Staged = { retryFields?: Record<string,string>; id: string; status: string; sourceName: string; fields: { title?: string; companyName?: string }; issues: Issue[]; duplicateOf: { job: string; reason: string }[] };
 type Preview = { totalRows: number; malformedRows: number; counts: Counts; rows: { row: number; status: string; title: string | null; companyName: string | null; issues: Issue[] }[] };
-type ImportHealth = { failedRunsLast24h: number; staged: Counts; applicationLinks: { broken: number; sample: { title: string; slug: string }[] }; closingSoon: number; scheduledDrafts: number; importedUnverifiedLive: number; tasks: { id: string; task: string; status: string; completedAt: string; durationMs: number }[] };
+type ImportHealth = { staleImported: number; failedRunsLast24h: number; staged: Counts; applicationLinks: { broken: number; sample: { title: string; slug: string }[] }; closingSoon: number; scheduledDrafts: number; importedUnverifiedLive: number; tasks: { id: string; task: string; status: string; completedAt: string; durationMs: number }[] };
 
 const label = 'grid gap-1.5 text-sm font-medium';
 const dateText = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
@@ -32,15 +33,15 @@ export default function ImportsPage() {
   const { params } = useAdminFilters();
   const { can } = useAdminPerms();
   const tab = params.get('tab') ?? 'sources';
-  const tabs = [['sources', 'Sources'], ['history', 'History'], ['review', 'Staged listings'], ['duplicates', 'Duplicates'], ['health', 'Health'], ['upload', 'CSV upload']] as const;
+  const tabs = [['sources', 'Sources'], ['history', 'History'], ['review', 'Staged listings'], ['duplicates', 'Duplicates'], ['health', 'Health'], ['upload', 'CSV / Excel upload']] as const;
   return <>
     <PageHeader title="Job imports" description="Manage approved sources, review staged listings and monitor scheduled work." />
     <nav aria-label="Import views" className="mb-5 flex flex-wrap gap-2">
-      {tabs.filter(([key]) => key !== 'upload' || can('import:update')).map(([key, title]) => <Button asChild key={key} size="sm" variant={tab === key ? 'secondary' : 'outline'}>
+      {tabs.filter(([key]) => key !== 'upload' || can('import:import')).map(([key, title]) => <Button asChild key={key} size="sm" variant={tab === key ? 'secondary' : 'outline'}>
         <Link to={key === 'sources' ? '/admin/imports' : `/admin/imports?tab=${key}`} aria-current={tab === key ? 'page' : undefined}>{title}</Link>
       </Button>)}
     </nav>
-    {tab === 'upload' ? <StaffPermission permission="import:update"><CsvUpload /></StaffPermission> : <StaffPermission permission="import:read">
+    {tab === 'upload' ? <StaffPermission permission="import:import"><CsvUpload /></StaffPermission> : <StaffPermission permission="import:read">
       {tab === 'history' ? <History /> : tab === 'review' || tab === 'duplicates' ? <StagedQueue key={tab} duplicate={tab === 'duplicates'} /> : tab === 'health' ? <Health /> : <Sources />}
     </StaffPermission>}
   </>;
@@ -66,8 +67,8 @@ function Sources() {
         { name: 'Source', render: (row) => <>{row.name}<p className="text-muted-foreground">{humanize(row.connectorType)}</p></> },
         { name: 'Health', render: (row) => <>{row.enabled ? row.health?.state ?? 'Unknown' : 'Disabled'}<p className="text-muted-foreground">{row.health?.lastError}</p></> },
         { name: 'Next run (IST)', render: (row) => row.nextRunAt ? dateText(row.nextRunAt) : '—' },
-        { name: 'Actions', render: (row) => can('import:update') && <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => setEditor(row)}>Edit</Button>
+        { name: 'Actions', render: (row) => can('import:import') && <div className="flex flex-wrap gap-2">
+          {can('import:update') && <Button variant="outline" size="sm" onClick={() => setEditor(row)}>Edit</Button>}
           <Button variant="outline" size="sm" disabled={act.isPending} onClick={() => act.mutate({ row, action: 'toggle' })}>{row.enabled ? 'Disable' : 'Enable'}</Button>
           <Button variant="outline" size="sm" disabled={act.isPending} onClick={() => act.mutate({ row, action: 'test' })}>Preview</Button>
           <Button variant="outline" size="sm" disabled={act.isPending || !row.enabled} onClick={() => act.mutate({ row, action: 'run' })}>Run now</Button>
@@ -115,7 +116,7 @@ function SourceEditor({ source, done }: { source?: Source; done: () => Promise<v
 }
 
 function MappingInput({ initial }: { initial: Record<string, string> }) {
-  return <label className={label}>Field mapping (JobSetu field to source column)
+  return <label className={label}>Field mapping (DharamAiTech field to source column)
     <Textarea name="mapping" required rows={6} className="font-mono" defaultValue={JSON.stringify(initial, null, 2)} />
   </label>;
 }
@@ -148,13 +149,23 @@ function StagedQueue({ duplicate }: { duplicate: boolean }) {
       <AdminTable title="Staged listings" rows={list.data.items} columns={[
         { name: 'Listing', render: (row) => <>{row.fields.title || 'Untitled listing'}<p className="text-muted-foreground">{row.fields.companyName} · {row.sourceName}</p></> },
         { name: 'Review', render: (row) => <><Issues issues={row.issues} />{row.duplicateOf.map(({ job, reason }) => <p className="text-sm" key={job}>{reason} <code>{job}</code></p>)}</> },
-        { name: 'Decision', render: (row) => can('import:approve') && ['needs_review', 'duplicate_review'].includes(row.status) ? <StagedDecision row={row} /> : humanize(row.status) },
+        { name: 'Decision', render: (row) => row.status === 'invalid' && can('import:import') ? <RetryRow row={row} /> : (can('import:approve') || can('import:reject')) && ['needs_review', 'duplicate_review'].includes(row.status) ? <StagedDecision row={row} /> : humanize(row.status) },
       ]} /><AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />
     </>}</QueryContent>
   </>;
 }
 
+function RetryRow({ row }: { row: Staged }) {
+  const [raw, setRaw] = useState(() => JSON.stringify(row.retryFields ?? { title: row.fields.title ?? '', companyName: row.fields.companyName ?? '' }, null, 2));
+  const qc = useQueryClient();
+  const retry = useMutation({ mutationFn: () => api.write('/import/staged/' + row.id + '/retry','POST',{ fields: JSON.parse(raw) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin','imports'] }) });
+  return <details><summary>Correct and retry</summary><label className={label}>Mapped fields<Textarea rows={7} value={raw} onChange={e => setRaw(e.target.value)} /></label>
+    <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate()}>Validate corrected row</Button><MutationFeedback error={retry.error} /></details>;
+}
+
 function StagedDecision({ row }: { row: Staged }) {
+  const { can } = useAdminPerms();
   const qc = useQueryClient();
   const [decision, setDecision] = useState<'approve' | 'reject' | null>(null);
   const act = useMutation({ mutationFn: (data: FormData) => api.write(`/import/staged/${row.id}/${decision}`, 'POST', decision === 'reject' ? { reason: read(data, 'reason') } : {
@@ -170,18 +181,21 @@ function StagedDecision({ row }: { row: Staged }) {
     <Button size="sm" disabled={act.isPending}>Confirm {decision === 'approve' ? 'approval' : 'rejection'}</Button>
     <Button type="button" variant="ghost" size="sm" onClick={() => setDecision(null)}>Back</Button>
     <MutationFeedback error={act.error} />
-  </form> : <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => setDecision('approve')}>Approve</Button><Button variant="outline" size="sm" onClick={() => setDecision('reject')}>Reject</Button></div>;
+  </form> : <div className="flex gap-2">{can('import:approve') && can('job:publish') && <Button variant="outline" size="sm" onClick={() => setDecision('approve')}>Approve</Button>}<Button variant="outline" size="sm" onClick={() => setDecision('reject')}>Reject</Button></div>;
 }
 
 function CsvUpload() {
+  const revision = useRef(0);
+  const [loadingFile, setLoadingFile] = useState(false);
   const [csv, setCsv] = useState('');
   const [pending, setPending] = useState<CsvUploadInput | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const preview = useMutation({ mutationFn: (data: FormData) => {
     const body = csvUploadSchema.parse({ sourceName: read(data, 'sourceName'), csv, fieldMap: JSON.parse(read(data, 'mapping')) });
     if (new TextEncoder().encode(JSON.stringify(body)).length > 100 * 1024) throw new Error('The request is larger than 100 KB. Split the CSV into smaller batches.');
-    return api.write<Preview>('/import/upload/preview', 'POST', body).then((response) => ({ response, body }));
-  }, onSuccess: ({ body }) => setPending(body) });
+    const version = revision.current;
+    return api.write<Preview>('/import/upload/preview', 'POST', body).then((response) => ({ response, body, version }));
+  }, onSuccess: ({ body, version }) => { if (version === revision.current) setPending(body); } });
   const qc = useQueryClient();
   const commit = useMutation({ mutationFn: (body: CsvUploadInput) => api.write('/import/upload/commit', 'POST', body), onSuccess: async () => {
     setPending(null); await qc.invalidateQueries({ queryKey: ['admin', 'imports'] });
@@ -189,21 +203,23 @@ function CsvUpload() {
   const template = useMutation({ mutationFn: () => downloadCsv('/api/v1/admin/import/template.csv', {}, 'jobsetu-import-template.csv') });
   return <Card className="max-w-4xl space-y-4 p-4 sm:p-6">
     <Button variant="outline" disabled={template.isPending} onClick={() => template.mutate()}>Download template</Button>
-    <form className="space-y-3" onChange={() => setPending(null)} onSubmit={(event) => { event.preventDefault(); setPending(null); preview.mutate(new FormData(event.currentTarget)); }}>
-      <label className={label}>Source name<Input name="sourceName" defaultValue="Manual CSV upload" required minLength={3} maxLength={120} /></label>
-      <label className={label}>CSV file<Input type="file" accept=".csv,text/csv" onChange={async (event) => {
-        const file = event.target.files?.[0]; setFileError(null);
-        if (file && file.size > 100 * 1024) { setFileError('Split the CSV into files under 100 KB.'); return; }
-        if (file) { try { setCsv(await file.text()); } catch { setFileError('The file could not be read.'); } }
+    <form className="space-y-3" onChange={() => { revision.current++; setPending(null); }} onSubmit={(event) => { event.preventDefault(); setPending(null); preview.mutate(new FormData(event.currentTarget)); }}>
+      <label className={label}>Source name<Input name="sourceName" defaultValue="Manual file upload" required minLength={3} maxLength={120} /></label>
+      <label className={label}>CSV or Excel file (first worksheet)<Input type="file" disabled={loadingFile} accept=".csv,.xlsx,text/csv" onChange={async (event) => {
+        const file = event.target.files?.[0]; setFileError(null); setCsv('');
+        if (!file) return;
+        setLoadingFile(true);
+        try { setCsv(await readImportFile(file)); } catch (error) { setFileError(error instanceof Error ? error.message : 'The file could not be read.'); }
+        finally { setLoadingFile(false); }
       }} /></label>
       <label className={label}>CSV contents<Textarea value={csv} onChange={(event) => setCsv(event.target.value)} required rows={6} /></label>
       <MappingInput initial={templateMap} />
       <MutationFeedback error={preview.error ?? template.error ?? (fileError ? new Error(fileError) : null)} />
-      <Button disabled={preview.isPending || commit.isPending}>Preview rows</Button>
+      <Button disabled={loadingFile || !csv || preview.isPending || commit.isPending}>Preview rows</Button>
     </form>
     {pending && preview.data && <div className="space-y-3">
       <PreviewRows data={preview.data.response} />
-      <Button disabled={commit.isPending} onClick={() => commit.mutate(pending)}>Stage this CSV for review</Button>
+      <Button disabled={commit.isPending} onClick={() => commit.mutate(pending)}>Stage these rows for review</Button>
     </div>}
     <MutationFeedback error={commit.error} message={commit.isSuccess ? 'Import staged. Open Staged listings to review the results.' : null} />
   </Card>;
@@ -233,7 +249,7 @@ function Health() {
   const run = useMutation({ mutationFn: (action: 'automation/run' | 'links/check') => api.write(`/import/${action}`, 'POST', {}), onSuccess: async () => { setConfirmation(null); await data.refetch(); } });
   return <QueryContent query={data}>{data.data && <div className="space-y-4">
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
-      ['Failed runs in 24 hours', data.data.failedRunsLast24h], ['Scheduled drafts', data.data.scheduledDrafts], ['Closing soon', data.data.closingSoon], ['Broken application links', data.data.applicationLinks.broken],
+      ['Imports last seen over 30 days ago', data.data.staleImported], ['Failed runs in 24 hours', data.data.failedRunsLast24h], ['Scheduled drafts', data.data.scheduledDrafts], ['Closing soon', data.data.closingSoon], ['Broken application links', data.data.applicationLinks.broken],
     ].map(([name, value]) => <Card key={name} className="p-4"><p className="text-sm text-muted-foreground">{name}</p><strong className="mt-1 block text-2xl">{value}</strong></Card>)}</div>
     {can('import:update') && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setConfirmation('automation/run')}>Run maintenance</Button><Button variant="outline" onClick={() => setConfirmation('links/check')}>Check application links</Button></div>}
     {confirmation && <Card className="space-y-2 p-4"><p>{confirmation === 'automation/run' ? 'Run scheduled publishing, expiry, archival and application link checks now?' : 'Check the next batch of live application links now?'}</p>

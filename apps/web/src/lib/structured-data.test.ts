@@ -15,7 +15,7 @@ function job(overrides: Partial<JobDetailDTO> = {}): JobDetailDTO {
     jobType: 'full_time',
     workMode: 'onsite',
     company: { name: 'Harbor Analytics', website: null, logoUrl: null },
-    locations: [{ name: 'Bengaluru' }],
+    locations: [{ name: 'Bengaluru', country: 'India' }],
     salary: { isDisclosed: false, min: null, max: null, currency: 'INR', period: 'year' },
     ...overrides,
   } as unknown as JobDetailDTO;

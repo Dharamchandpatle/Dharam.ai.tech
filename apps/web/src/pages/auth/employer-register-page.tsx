@@ -35,7 +35,7 @@ export default function EmployerRegisterPage() {
 
   return (
     <AuthCard
-      title="Hire on JobSetu"
+      title="Hire on DharamAiTech"
       description="Create an employer account. Our team verifies every company before its jobs go live."
       footer={
         <>

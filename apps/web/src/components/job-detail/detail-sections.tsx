@@ -68,7 +68,7 @@ export function JobDetailSections({ job }: { job: JobDetailDTO }) {
             ['Headquarters', c.headquarters ?? 'Not stated'],
             ['Company size', c.size ? `${c.size} employees` : 'Not stated'],
             ['Founded', c.foundedYear ? String(c.foundedYear) : 'Not stated'],
-            ['Verification', c.isVerified ? 'Verified by JobSetu' : 'Not verified by JobSetu yet'],
+            ['Verification', c.isVerified ? 'Verified by DharamAiTech' : 'Not verified by DharamAiTech yet'],
             ['Official website', c.website ? <a className="text-primary hover:underline" href={c.website} target="_blank" rel="noopener noreferrer nofollow">{c.website.replace(/^https?:\/\//, '')} <ExternalLinkIcon className="inline size-3" aria-hidden /></a> : 'Not stated'],
           ]}
         />
@@ -205,7 +205,7 @@ export function JobDetailSections({ job }: { job: JobDetailDTO }) {
           <p className="text-sm text-muted-foreground">The employer has not published an application method. Check their website.</p>
         )}
         <p className="text-xs text-muted-foreground">
-          JobSetu never charges candidates. Do not pay anyone to apply, to attend a walk-in, or to secure a place.
+          DharamAiTech never charges candidates. Do not pay anyone to apply, to attend a walk-in, or to secure a place.
         </p>
       </Section>
 

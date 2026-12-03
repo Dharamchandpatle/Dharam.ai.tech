@@ -46,7 +46,7 @@ export function ApplyPanel({
           </a>
         </Button>
         <p className="text-xs text-muted-foreground">
-          Opens your email app addressed to the employer ({job.applyEmail}). JobSetu cannot see whether you sent it.
+          Opens your email app addressed to the employer ({job.applyEmail}). DharamAiTech cannot see whether you sent it.
         </p>
       </div>
     );
@@ -61,7 +61,7 @@ export function ApplyPanel({
           </a>
         </Button>
         <p className="text-xs text-muted-foreground">
-          You will continue on the employer’s website in a new tab. JobSetu cannot see whether your application was submitted.
+          You will continue on the employer’s website in a new tab. DharamAiTech cannot see whether your application was submitted.
         </p>
       </div>
     );

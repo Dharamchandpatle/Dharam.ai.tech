@@ -111,7 +111,7 @@ export function SiteContentPage() {
       {(!section || section === 'faq') && <FaqEditor editable={editable} initial={siteFaqSchema.safeParse(value('site.faq')).data ?? []} />}
       {(!section || section === 'footer') && <ContentEditor name="Footer and branding" setting="site.footer_copy" editable={editable} read={(data) => String(data.get('copy'))}>
         <label className={formLabel}>Short description<Textarea name="copy" maxLength={360} rows={4} defaultValue={String(value('site.footer_copy') ?? '')} readOnly={!editable} /></label>
-        <p className="text-xs text-muted-foreground">Clear the description to use JobSetu’s default.</p>
+        <p className="text-xs text-muted-foreground">Clear the description to use DharamAiTech’s default.</p>
       </ContentEditor>}
       {(!section || section === 'navigation') && <ContentEditor name="Primary navigation" setting="site.navigation" editable={editable} read={(data) => data.getAll('nav').map(String)}>
         <fieldset className="grid gap-2 sm:grid-cols-2"><legend className="mb-2 text-sm text-muted-foreground">Visible links</legend>
@@ -160,7 +160,12 @@ function FaqEditor({ editable, initial }: { editable: boolean; initial: { questi
 }
 
 export function SystemHealthPage() {
-  const health = useQuery({ queryKey: ['admin', 'system-health'], queryFn: () => workspaceService.read<HealthReport>('/system/health'), refetchInterval: 30_000 });
+  type AdminHealth = HealthReport & { databaseMode: string; databaseName: string | null; scheduler: {
+    running: boolean; tasks: { name: string; status: string; completedAt: string; durationMs: number }[];
+    lastSuccessfulTask: { name: string; completedAt: string } | null;
+    recentFailures: { name: string; completedAt: string }[];
+  } };
+  const health = useQuery({ queryKey: ['admin', 'system-health'], queryFn: () => workspaceService.read<AdminHealth>('/system/health'), refetchInterval: 30_000 });
   return <>
     <PageHeader title="System health" description="The API and database are checked every 30 seconds." actions={<Button variant="outline" disabled={health.isFetching} onClick={() => { void health.refetch(); }}>Refresh</Button>} />
     <QueryContent query={health}>{health.data && <Card className="max-w-2xl space-y-3 p-5">
@@ -168,9 +173,14 @@ export function SystemHealthPage() {
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-muted-foreground">Database</dt><dd>{health.data.checks.database?.status === 'up' ? 'Connected' : 'Unavailable'}</dd></div>
         <div><dt className="text-muted-foreground">Database latency</dt><dd>{health.data.checks.database?.latencyMs ?? '—'} ms</dd></div>
+        <div><dt className="text-muted-foreground">Database mode</dt><dd>{health.data.databaseMode}</dd></div>
+        <div><dt className="text-muted-foreground">Database name</dt><dd>{health.data.databaseName ?? '—'}</dd></div>
+        <div><dt className="text-muted-foreground">Background scheduler</dt><dd>{health.data.scheduler.running ? 'Running' : 'Stopped'}</dd></div>
+        <div><dt className="text-muted-foreground">Last successful task</dt><dd>{health.data.scheduler.lastSuccessfulTask ? `${health.data.scheduler.lastSuccessfulTask.name} · ${new Date(health.data.scheduler.lastSuccessfulTask.completedAt).toLocaleString('en-IN')}` : 'No run recorded'}</dd></div>
         <div><dt className="text-muted-foreground">Version</dt><dd>{health.data.version}</dd></div>
         <div><dt className="text-muted-foreground">Checked at</dt><dd>{new Date(health.data.timestamp).toLocaleString('en-IN')}</dd></div>
       </dl>
+      <div><h2 className="mb-2 font-medium">Scheduled tasks</h2>{health.data.scheduler.tasks.length ? <ul className="space-y-1 text-sm">{health.data.scheduler.tasks.map((task) => <li key={task.name} className="flex flex-wrap justify-between gap-2"><span>{task.name}</span><span className={task.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{task.status} · {new Date(task.completedAt).toLocaleString('en-IN')}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No task run recorded yet.</p>}</div>
     </Card>}</QueryContent>
   </>;
 }

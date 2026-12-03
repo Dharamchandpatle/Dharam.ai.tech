@@ -6,13 +6,13 @@ import type {
   JobStatus,
 } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
-import { Company, Employer, Job, JobSubmission, Report } from '../models';
+import { Permission, Role, Admin, Article, CompanyMember, Notification, Company, Employer, Job, JobSubmission, Report } from '../models';
 import { startOfTodayIST } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
 import { buildPagination, skipFor } from '../utils/pagination';
 import { escapeRegex, newJobSlug } from '../utils/strings';
 import { recordAudit } from './audit.service';
-import { adminJobsService, searchTextFor, type RequestContextLite, type StaffActor } from './admin-jobs.service';
+import { searchTextFor, type RequestContextLite, type StaffActor } from './admin-jobs.service';
 import { enqueue } from './notifications/delivery.service';
 import { mailTemplates } from './mail/templates';
 
@@ -306,6 +306,16 @@ export const adminReviewService = {
 
   // ---------- reports ----------
 
+  async reportSummary() {
+    const counts = await Report.aggregate<{ _id: string; count: number }>([{ $group: { _id: '$status', count: { $sum: 1 } } }]);
+    return Object.fromEntries(counts.map(row => [row._id, row.count]));
+  },
+  async moderators() {
+    const perms = await Permission.distinct('_id', { key: { $in: ['report:update','report:manage','*:manage'] } });
+    const roles = await Role.distinct('_id', { permissions: { $in: perms } });
+    const members = await Admin.find({ status: 'active', role: { $in: roles } }).select('name').sort({ name: 1 }).lean();
+    return members.map(m => ({ id: String(m._id), name: m.name }));
+  },
   async listReports(query: AdminReportListQuery) {
     const filter: Record<string, unknown> = {};
     if (query.status?.length) filter.status = { $in: query.status };
@@ -328,32 +338,58 @@ export const adminReviewService = {
    * that also needs permission to update jobs, and it runs before the report changes, so a failure changes nothing.
    */
   async triage(id: string, input: AdminReportTriageInput, actor: StaffActor, context?: RequestContextLite) {
-    const report = await Report.findById(id).lean<{ _id: Types.ObjectId; targetType: string; target: Types.ObjectId; status: string }>();
+    const report = await Report.findById(id).select('target targetType status').lean();
     if (!report) throw ApiError.notFound('Report');
-    if (input.closeListing) {
-      if (report.targetType !== 'Job') throw ApiError.badRequest('Only job reports can close a listing.');
-      await adminJobsService.applyAction(String(report.target), { action: 'close' }, actor, context);
-    }
     const terminal = input.status === 'resolved' || input.status === 'dismissed';
-    const updated = await Report.findByIdAndUpdate(
-      id,
-      {
-        $set: {
-          status: input.status,
-          resolutionNote: input.resolutionNote?.trim() || null,
-          resolvedBy: terminal ? actor.id : null,
-          resolvedAt: terminal ? new Date() : null,
-        },
-      },
-      { new: true },
-    ).populate({ path: 'target', select: 'title name slug status' }).lean<ReportLean>();
+    const at = new Date();
+    const entry = { actor: actor.id, at, status: input.status, note: input.resolutionNote || input.internalNote || input.correction || null,
+      action: input.archiveArticle ? 'article_archived' : input.closeListing ? 'listing_closed' : input.correction ? 'correction_requested' : input.assignee ? 'assigned' : input.internalNote ? 'note' : 'status' };
+    await Report.db.transaction(async session => {
+      const set: Record<string, unknown> = { status: input.status, resolvedBy: terminal ? actor.id : null,
+        resolvedAt: terminal ? at : null, resolutionNote: terminal ? input.resolutionNote : null };
+      if (input.assignee) {
+        const member = await Admin.findOne({ _id: input.assignee, status: 'active' }).session(session)
+          .populate({ path: 'role', populate: { path: 'permissions', select: 'key' } })
+          .lean<{ name: string; role: { permissions: { key: string }[] } }>();
+        if (!member?.role.permissions.some(p => ['*:manage','report:manage','report:update'].includes(p.key))) throw ApiError.badRequest('Choose an active moderator.');
+        set.assignee = input.assignee;
+        set.assigneeName = member.name;
+        entry.note = 'Assigned to ' + member.name;
+      }
+      const claimed = await Report.updateOne({ _id: id, status: { $in: ['open','investigating'] } }, {
+        $set: set, $push: { history: { $each: [entry], $slice: -100 } },
+      }, { session });
+      if (!claimed.matchedCount) throw ApiError.conflict('This report was already decided.');
+      if (input.closeListing) {
+        if (report.targetType !== 'Job' || !terminal) throw ApiError.badRequest('Resolve the job report before closing the listing.');
+        const closed = await Job.updateOne({ _id: report.target, status: 'published' }, { $set: { status: 'closed', publishAt: null } }, { session });
+        if (!closed.matchedCount) throw ApiError.conflict('This listing is no longer published.');
+      }
+      if (input.archiveArticle) {
+        if (report.targetType !== 'Article' || input.status !== 'resolved') throw ApiError.badRequest('Resolve the article report to archive it.');
+        const archived = await Article.updateOne({ _id: report.target, status: 'published' }, { $set: { status: 'archived' } }, { session });
+        if (!archived.matchedCount) throw ApiError.conflict('This article is no longer published.');
+      }
+      if (input.correction) {
+        const job = report.targetType === 'Job' ? await Job.findById(report.target).select('company createdBy').session(session).lean() : null;
+        const company = job?.company || (report.targetType === 'Company' ? report.target : null);
+        const owner = company ? await CompanyMember.findOne({ company, role: 'owner', removedAt: null }).session(session).lean() : null;
+        const author = report.targetType === 'Article' ? (await Article.findById(report.target).select('author').session(session).lean())?.author
+          : job?.createdBy?.kind === 'Admin' ? job.createdBy.id : null;
+        const recipient = owner?.employer || author;
+        if (!recipient) throw ApiError.conflict('This record has no active company owner or staff author to contact.');
+        await Notification.create([{ recipient, recipientModel: owner ? 'Employer' : 'Admin', type: 'system', title: 'Correction requested',
+          message: input.correction, data: { targetType: report.targetType, targetId: String(report.target) } }], { session });
+      }
+    });
+    const updated = await Report.findById(id).populate({ path: 'target', select: 'title name slug status' }).lean<ReportLean>();
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
       action: 'report.update',
       resource: { type: 'Report', id },
       changes: {
         before: { status: report.status },
-        after: { status: input.status, resolutionNote: input.resolutionNote ?? null, closedListing: Boolean(input.closeListing) },
+        after: { status: input.status, resolutionNote: input.resolutionNote ?? null, closedListing: Boolean(input.closeListing), articleArchived: Boolean(input.archiveArticle), action: entry.action, assignee: input.assignee },
       },
       context,
     });
@@ -362,6 +398,8 @@ export const adminReviewService = {
 };
 
 interface ReportLean {
+  assigneeName?: string;
+  history?: { at: Date; action: string; status: string; note?: string }[];
   _id: Types.ObjectId;
   targetType: string;
   target: { _id: Types.ObjectId; title?: string; name?: string; slug?: string; status?: string } | null;
@@ -381,13 +419,15 @@ function toReport(r: ReportLean) {
     target: r.target
       ? { id: String(r.target._id), title: r.target.title ?? r.target.name ?? null, slug: r.target.slug ?? null, status: r.target.status ?? null }
       : null,
+    assigneeName: r.assigneeName ?? null,
+    history: (r.history ?? []).map(h => ({ at: h.at, action: h.action, status: h.status, note: h.note ?? null })),
     reason: r.reason,
     details: r.details ?? null,
     status: r.status,
     resolutionNote: r.resolutionNote ?? null,
     reporter: {
       kind: r.reporter.kind,
-      userId: r.reporter.id ? String(r.reporter.id) : null,
+      userId: null,
       emailMasked: maskEmail(r.reporter.email),
     },
     createdAt: new Date(r.createdAt).toISOString(),

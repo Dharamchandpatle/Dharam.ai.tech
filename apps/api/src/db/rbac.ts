@@ -86,7 +86,7 @@ export const DEFAULT_ROLES: Record<SystemRole, { name: string; description: stri
 export async function syncRbac(): Promise<{ permissions: number; roles: number }> {
   const keys: { resource: PermissionResource | '*'; action: PermissionAction }[] = [
     ...PERMISSION_RESOURCES.flatMap((resource) =>
-      PERMISSION_ACTIONS.map((action) => ({ resource, action })),
+      PERMISSION_ACTIONS.filter(action => action !== 'import' && action !== 'reject' || resource === 'import' || (resource === 'job' && action === 'reject')).map((action) => ({ resource, action })),
     ),
     { resource: '*', action: 'manage' },
   ];

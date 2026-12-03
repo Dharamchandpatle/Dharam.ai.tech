@@ -18,7 +18,7 @@ export function CompanyCard({ company, index = 0 }: { company: CompanyDTO; index
           <Link to={paths.company(company.slug)} className="truncate rounded-sm outline-none after:absolute after:inset-0 after:rounded-xl group-hover:text-primary focus-visible:text-primary">
             {company.name}
           </Link>
-          {company.isVerified && <BadgeCheckIcon className="size-4 shrink-0 text-primary" aria-label="Verified by JobSetu" role="img" />}
+          {company.isVerified && <BadgeCheckIcon className="size-4 shrink-0 text-primary" aria-label="Verified by DharamAiTech" role="img" />}
         </h3>
         <p className="text-sm text-muted-foreground">
           {JOB_SECTOR_LABELS[company.type]}

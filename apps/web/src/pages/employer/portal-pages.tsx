@@ -97,7 +97,7 @@ export function EmployerHomePage() {
       <section className="space-y-4">
         <PageTitle title="Your companies" description={account?.name ? `Signed in as ${account.name}.` : undefined} />
         {list.length === 0 ? (
-          <EmptyState title="No company yet" description="Create your company on the right to start posting roles. Your listings are reviewed by JobSetu before they go live." />
+          <EmptyState title="No company yet" description="Create your company on the right to start posting roles. Your listings are reviewed by DharamAiTech before they go live." />
         ) : (
           <ul className="space-y-3">
             {list.map((c) => (
@@ -116,7 +116,7 @@ export function EmployerHomePage() {
       <Card className="h-fit">
         <CardContent className="space-y-4 p-5">
           <h2 className="font-semibold">Create a company</h2>
-          <p className="text-sm text-muted-foreground">You become its owner. Verification by JobSetu is requested separately, from the company page.</p>
+          <p className="text-sm text-muted-foreground">You become its owner. Verification by DharamAiTech is requested separately, from the company page.</p>
           <div className="space-y-2">
             <label htmlFor="co-name" className="text-sm font-medium">Company name</label>
             <Input id="co-name" value={name} onChange={(e) => { setName(e.target.value); setDupe(null); }} />
@@ -171,7 +171,7 @@ export function CompanyDashboardPage() {
         }
       />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Pending approvals" value={d.pendingApprovals} hint="Waiting for JobSetu review" />
+        <Stat label="Pending approvals" value={d.pendingApprovals} hint="Waiting for DharamAiTech review" />
         <Stat label="Published openings" value={d.listings.published} />
         <Stat label="Rejected submissions" value={d.submissions.rejected} />
         <Stat label="Expired listings" value={d.listings.expired} />
@@ -407,7 +407,7 @@ function ListingForm({
       const saved = sub ? await employerService.updateSubmission(companyId, sub.id, body()) : await employerService.createSubmission(companyId, body());
       return employerService.submitForReview(companyId, saved.id);
     },
-    onSuccess: (s) => { setProblems([]); setNotice('Sent for review. JobSetu reviews every listing before it goes live.'); onSaved(s); },
+    onSuccess: (s) => { setProblems([]); setNotice('Sent for review. DharamAiTech reviews every listing before it goes live.'); onSaved(s); },
     onError: (err) => {
       if (err instanceof ApiRequestError && err.details?.length) {
         setProblems(err.details.map((d) => d.message));
@@ -432,7 +432,7 @@ function ListingForm({
     <div className="space-y-6">
       <PageTitle
         title={sub ? (v.title || 'Listing') : 'New listing'}
-        description={locked ? 'This listing is with JobSetu or live, so it cannot be edited. Copy it to make changes.' : 'Save as often as you like. Submitting checks everything at once.'}
+        description={locked ? 'This listing is with DharamAiTech or live, so it cannot be edited. Copy it to make changes.' : 'Save as often as you like. Submitting checks everything at once.'}
         action={sub && sub.status === 'published' ? <Badge variant="success">Published</Badge> : sub ? <Badge variant={STATUS_VARIANT[sub.status]}>{STATUS_LABEL[sub.status]}</Badge> : null}
       />
       {notice && <p role="status" className="rounded-md border border-border bg-card px-4 py-2.5 text-sm">{notice}</p>}
@@ -570,7 +570,7 @@ function ListingForm({
           <Card>
             <CardContent className="space-y-3 p-4">
               <p id="form-help" className="text-sm text-muted-foreground">
-                Saving keeps a draft. Sending for review locks the listing until JobSetu decides. Nothing goes live until it is approved.
+                Saving keeps a draft. Sending for review locks the listing until DharamAiTech decides. Nothing goes live until it is approved.
               </p>
               {!disabled && (
                 <>
@@ -669,7 +669,7 @@ function ProfileForm({ companyId, company, canEdit }: { companyId: string; compa
       </fieldset>
       {canEdit && <Button onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save profile'}</Button>}
       <p className="text-sm text-muted-foreground">
-        Verification: <strong>{company.isVerified ? 'verified by JobSetu' : company.verification.status === 'requested' ? 'requested, awaiting review' : company.verification.status === 'rejected' ? 'not approved' : 'not requested'}</strong>
+        Verification: <strong>{company.isVerified ? 'verified by DharamAiTech' : company.verification.status === 'requested' ? 'requested, awaiting review' : company.verification.status === 'rejected' ? 'not approved' : 'not requested'}</strong>
       </p>
     </Section>
   );
@@ -682,7 +682,7 @@ function VerificationForm({ companyId, company }: { companyId: string; company: 
   const [notice, setNotice] = useState<string | null>(null);
   const request = useMutation({
     mutationFn: () => employerService.requestVerification(companyId, { officialEmail: email.trim(), website: site.trim() }),
-    onSuccess: () => { setNotice('Verification requested. JobSetu will review it.'); void qc.invalidateQueries({ queryKey: ['employer', companyId] }); },
+    onSuccess: () => { setNotice('Verification requested. DharamAiTech will review it.'); void qc.invalidateQueries({ queryKey: ['employer', companyId] }); },
     onError: (err) => setNotice(err instanceof ApiRequestError ? err.message : 'The request could not be sent.'),
   });
   if (company.isVerified) return null;

@@ -1,10 +1,13 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
-import { BuildingIcon, BriefcaseIcon, LayersIcon, MapPinIcon, SearchIcon, SparklesIcon, XIcon } from 'lucide-react';
-import { createContext, useContext, useEffect, useId, useMemo, useState, type ReactNode, type KeyboardEvent } from 'react';
+import { BuildingIcon, BriefcaseIcon, CalendarDaysIcon, FileTextIcon, LayersIcon, MapPinIcon, SearchIcon, SparklesIcon, XIcon } from 'lucide-react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useCategories, useLocations, useSkills } from '@/hooks/use-jobs';
 import { useDebounced } from '@/hooks/use-browser';
+import { useRecentSearches } from '@/hooks/use-recent-searches';
+import { useBranding } from '@/hooks/use-site-settings';
+import { contentService } from '@/services/content.service';
 import { ROUTES, paths } from '@/lib/routes';
 import { POPULAR_SEARCHES } from '@/lib/site';
 import { catalogService, jobsService } from '@/services/jobs.service';
@@ -69,10 +72,15 @@ function GlobalSearchDialog() {
   const { open, setOpen } = useGlobalSearch();
   const navigate = useNavigate();
   const listId = useId();
+  const { name } = useBranding();
+  const { recent, add } = useRecentSearches();
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const navigating = useRef(false);
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(0);
   const query = useDebounced(term.trim(), 200);
-  const hasQuery = query.length >= 2;
+  const waiting = term.trim().length >= 2 && query !== term.trim();
+  const hasQuery = query.length >= 2 && query === term.trim();
 
   const jobs = useQuery({
     queryKey: ['search', 'jobs', query],
@@ -86,13 +94,27 @@ function GlobalSearchDialog() {
     enabled: open && hasQuery,
     staleTime: 60_000,
   });
+  const articles = useQuery({
+    queryKey: ['search', 'articles', query],
+    queryFn: ({ signal }) => contentService.articles({ q: query, limit: 4 }, signal),
+    enabled: open && hasQuery,
+    staleTime: 60_000,
+  });
+  const drives = useQuery({
+    queryKey: ['search', 'drives', query],
+    queryFn: ({ signal }) => jobsService.list({ q: query, drive: true, limit: 4 }, signal),
+    enabled: open && hasQuery,
+    staleTime: 60_000,
+  });
   const categories = useCategories();
   const locations = useLocations();
   const skills = useSkills();
 
   const options = useMemo<Option[]>(() => {
     const out: Option[] = [];
+    if (waiting) return out;
     if (!hasQuery) {
+      recent.forEach((value) => out.push({ key: 'recent-' + value, group: 'Recent searches', label: value, to: paths.search(value), icon: SearchIcon }));
       POPULAR_SEARCHES.slice(0, 5).forEach((s) => out.push({ key: `pop-${s}`, group: 'Popular searches', label: s, to: paths.search(s), icon: SearchIcon }));
       BROWSE_PAGES.forEach((p) => out.push({ key: `page-${p.to}`, group: 'Browse', label: p.label, to: p.to, icon: BriefcaseIcon }));
       return out;
@@ -116,25 +138,37 @@ function GlobalSearchDialog() {
       ?.filter((s) => s.name.toLowerCase().includes(needle))
       .slice(0, 3)
       .forEach((s) => out.push({ key: `skill-${s.id}`, group: 'Skills', label: s.name, to: paths.jobsBySkill(s.slug), icon: SparklesIcon }));
+    drives.data?.items.forEach((job) => out.push({ key: 'drive-' + job.id, group: 'Hiring updates', label: job.title,
+      sub: job.company.name, to: paths.hiringUpdate(job.slug), icon: CalendarDaysIcon }));
+    articles.data?.items.forEach((article) => out.push({ key: 'article-' + article.id, group: 'Articles', label: article.title,
+      to: paths.article(article.slug), icon: FileTextIcon }));
     out.push({ key: 'all-results', group: 'Search', label: `All jobs for “${query}”`, to: paths.search(query), icon: SearchIcon });
     return out;
-  }, [hasQuery, query, jobs.data, companies.data, categories.data, locations.data, skills.data]);
+  }, [waiting, hasQuery, recent, query, jobs.data, companies.data, drives.data, articles.data, categories.data, locations.data, skills.data]);
 
   const safeActive = Math.min(active, Math.max(options.length - 1, 0));
 
+  const results = [jobs, companies, drives, articles, categories, locations, skills];
+  const isSearching = waiting || (hasQuery && results.some((result) => result.isPending));
+  const searchFailed = hasQuery && results.some((result) => result.isError);
+
   const go = (to: string) => {
-    setOpen(false);
+    const keyword = new URL(to, window.location.origin).searchParams.get('q');
+    add(term.trim() || keyword || '');
+    navigating.current = true;
+    onOpenChange(false);
     navigate(to);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((i) => (options.length ? (i + 1) % options.length : 0));
+      setActive((i) => (options.length ? (Math.min(i, options.length - 1) + 1) % options.length : 0));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((i) => (options.length ? (i - 1 + options.length) % options.length : 0));
+      setActive((i) => (options.length ? (Math.min(i, options.length - 1) - 1 + options.length) % options.length : 0));
     } else if (e.key === 'Enter') {
+      if (e.nativeEvent.isComposing) return;
       e.preventDefault();
       const chosen = options[safeActive];
       if (chosen) go(chosen.to);
@@ -152,6 +186,9 @@ function GlobalSearchDialog() {
 
   const shortcut = isMac() ? '⌘K' : 'Ctrl K';
   const activeId = options[safeActive] ? `${listId}-${safeActive}` : undefined;
+  useEffect(() => {
+    if (open && activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, open]);
   let lastGroup = '';
 
   return (
@@ -160,27 +197,35 @@ function GlobalSearchDialog() {
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/35 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-pop outline-none data-[state=open]:animate-fade-up"
+          onOpenAutoFocus={() => {
+            previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            navigating.current = false;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!navigating.current) previousFocus.current?.focus({ preventScroll: true });
+          }}
+          className="fixed left-1/2 top-[8dvh] z-50 flex max-h-[84dvh] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-pop outline-none data-[state=open]:animate-fade-up"
         >
-          <DialogPrimitive.Title className="sr-only">Search JobSetu</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">Search {name}</DialogPrimitive.Title>
           <div className="flex items-center gap-3 border-b border-border px-4">
             <SearchIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             <input
-              autoFocus
               role="combobox"
               aria-expanded={options.length > 0}
               aria-controls={listId}
               aria-activedescendant={activeId}
               aria-autocomplete="list"
-              aria-label="Search jobs, companies, categories and locations"
+              aria-label="Search jobs, companies, skills, categories, hiring updates, and articles"
               value={term}
+              maxLength={80}
               onChange={(e) => {
                 setTerm(e.target.value);
                 setActive(0);
               }}
               onKeyDown={onKeyDown}
-              placeholder="Search jobs, companies, skills or cities"
-              className="h-14 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+              placeholder="Search the site"
+              className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">Esc</kbd>
             <DialogPrimitive.Close className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary sm:hidden" aria-label="Close search">
@@ -205,25 +250,25 @@ function GlobalSearchDialog() {
                       onClick={() => go(o.to)}
                       className={cn(
                         'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm',
-                        i === safeActive ? 'bg-primary-soft text-primary' : 'text-foreground',
+                        i === safeActive ? 'bg-primary-soft text-foreground' : 'text-foreground',
                       )}
                     >
                       <Icon className="size-4 shrink-0" aria-hidden />
                       <span className="min-w-0 flex-1 truncate font-medium">{o.label}</span>
-                      {o.sub && <span className="truncate text-xs text-muted-foreground">{o.sub}</span>}
+                      {o.sub && <span className="hidden max-w-[40%] truncate text-xs text-muted-foreground sm:inline">{o.sub}</span>}
                     </div>
                   </li>
                 );
               })}
             </ul>
 
-            {hasQuery && jobs.isPending && <p className="px-3 py-4 text-sm text-muted-foreground" role="status">Searching…</p>}
-            {hasQuery && (jobs.isError || companies.isError) && (
+            {isSearching && <p className="px-3 py-4 text-sm text-muted-foreground" role="status">Searching…</p>}
+            {searchFailed && (
               <p className="px-3 py-4 text-sm text-destructive" role="alert">
-                Search is unavailable right now. Check your connection and try again.
+                Some search results could not be loaded.
               </p>
             )}
-            {hasQuery && !jobs.isPending && !jobs.isError && options.length === 1 && (
+            {hasQuery && !isSearching && !searchFailed && options.length === 1 && (
               <p className="px-3 pb-3 text-sm text-muted-foreground">No matches yet. Press Enter to search all jobs.</p>
             )}
           </div>

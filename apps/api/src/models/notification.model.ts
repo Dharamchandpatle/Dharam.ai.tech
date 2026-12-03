@@ -16,6 +16,7 @@ const notificationSchema = new Schema(
     /** Relative web path, e.g. `/jobs/frontend-developer-acme`. */
     link: { type: String, trim: true, maxlength: 500, default: null },
     data: { type: Schema.Types.Mixed, default: null },
+    deliveryKey: { type: String },
     readAt: { type: Date, default: null },
     expiresAt: {
       type: Date,
@@ -26,6 +27,7 @@ const notificationSchema = new Schema(
 );
 
 notificationSchema.index({ recipient: 1, recipientModel: 1, readAt: 1, createdAt: -1 });
+notificationSchema.index({ deliveryKey: 1 }, { unique: true, sparse: true });
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export type INotification = InferSchemaType<typeof notificationSchema>;

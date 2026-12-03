@@ -9,13 +9,6 @@ export const SITE_CONTACT = {
   supportNote: 'Reach us about a listing, an account or a bug. We reply within two working days.',
 };
 
-export const SOCIAL_LINKS: { label: string; href: string | null }[] = [
-  { label: 'LinkedIn', href: null },
-  { label: 'X', href: null },
-  { label: 'Instagram', href: null },
-  { label: 'YouTube', href: null },
-];
-
 /** Popular searches link to real keyword queries. */
 export const POPULAR_SEARCHES = [
   'React developer',

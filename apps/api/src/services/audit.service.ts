@@ -1,19 +1,21 @@
 import type { ActorModel } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { logger } from '../config/logger';
-import { AuditLog } from '../models';
+import { Admin, AuditLog } from '../models';
 
 export interface AuditEntry {
-  actor: { kind: ActorModel; id?: Types.ObjectId | string | null; email?: string | null };
+  actor: { kind: ActorModel; id?: Types.ObjectId | string | null; email?: string | null; role?: string | null };
   /** `noun.verb`, e.g. `auth.login`, `job.publish`. */
   action: string;
   resource: { type: string; id?: Types.ObjectId | string | null };
   changes?: { before?: unknown; after?: unknown };
   metadata?: Record<string, unknown>;
+  result?: 'success' | 'failure';
+  reason?: string;
   context?: { ip?: string | null; userAgent?: string | null; requestId?: string | null };
 }
 
-const SENSITIVE_KEY = /password|token|secret|hash|otp|cookie|authorization/i;
+const SENSITIVE_KEY = /password|token|secret|hash|otp|cookie|authorization|email|phone|address|dateOfBirth|dob|ipAddress/i;
 const MAX_TEXT = 500;
 const MAX_DEPTH = 4;
 
@@ -42,12 +44,19 @@ export function sanitizeForAudit(value: unknown, depth = 0): unknown {
 /** Appends to the immutable audit trail. Failures are logged, never thrown into the caller's flow. */
 export async function recordAudit(entry: AuditEntry): Promise<void> {
   try {
+    let role = entry.actor.role ?? null;
+    if (!role && entry.actor.kind === 'Admin' && entry.actor.id) {
+      const staff = await Admin.findById(entry.actor.id).select('role').populate<{ role: { slug: string } }>('role', 'slug').lean();
+      role = staff?.role?.slug ?? null;
+    }
     await AuditLog.create({
-      actor: entry.actor,
+      actor: { ...entry.actor, role },
       action: entry.action,
       resource: entry.resource,
       changes: entry.changes ? (sanitizeForAudit(entry.changes) as AuditEntry['changes']) : null,
       metadata: entry.metadata ? (sanitizeForAudit(entry.metadata) as Record<string, unknown>) : null,
+      result: entry.result ?? 'success',
+      reason: entry.reason?.slice(0, 200) ?? null,
       ip: entry.context?.ip ?? null,
       userAgent: entry.context?.userAgent?.slice(0, 500) ?? null,
       requestId: entry.context?.requestId ?? null,

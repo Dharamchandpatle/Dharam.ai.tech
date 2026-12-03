@@ -1,3 +1,4 @@
+import { JOB_TYPES, JOB_TYPE_LABELS } from '@jobsetu/shared';
 import { useParams } from 'react-router';
 import type { ReactNode } from 'react';
 import { ErrorState, NotFoundState } from '@/components/common/states';
@@ -193,7 +194,7 @@ export function StateJobsPage() {
         <JobsPage
           preset={{ location: s.slugs }}
           title={`Jobs in ${s.name}`}
-          description={`Openings across the cities of ${s.name} where JobSetu has listings.`}
+          description={`Openings across the cities of ${s.name} where DharamAiTech has listings.`}
           breadcrumbs={[{ label: 'All jobs', to: ROUTES.jobs }, { label: s.name }]}
         />
       )}
@@ -276,6 +277,13 @@ export function CompanyJobsPage() {
       ]}
     />,
   );
+}
+
+export function JobTypePage() {
+  const { slug } = useParams();
+  const type = JOB_TYPES.find(type => type.replaceAll('_', '-') === slug);
+  return type ? withExplore(<JobsPage title={JOB_TYPE_LABELS[type] + ' jobs'} preset={{ jobType: [type] }} breadcrumbs={[{ label: JOB_TYPE_LABELS[type] }]} />)
+    : <NotFoundState title="Unknown job type" description="Browse the jobs directory." />;
 }
 
 export function BatchJobsPage() {

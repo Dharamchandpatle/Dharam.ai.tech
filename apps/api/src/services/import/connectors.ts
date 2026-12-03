@@ -1,3 +1,4 @@
+import { publicFetch } from '../../utils/public-fetch';
 import { isIP } from 'node:net';
 import { ApiError } from '../../utils/api-error';
 import { assertResolvesPublic, type Resolver } from '../../utils/outbound-url';
@@ -44,7 +45,7 @@ export interface FetchDeps {
 
 /** Downloads a feed as text. Follows at most two redirects, and each hop is checked by name and by its resolved address. */
 export async function fetchFeedText(rawUrl: string, deps: FetchDeps = {}): Promise<string> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? publicFetch;
   let url = assertSafeFeedUrl(rawUrl).toString();
   await assertResolvesPublic(new URL(url), deps.resolve);
   for (let hop = 0; hop <= 2; hop++) {

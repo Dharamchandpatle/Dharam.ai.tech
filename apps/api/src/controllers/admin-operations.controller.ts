@@ -64,6 +64,13 @@ export const adminOperationsController = {
       verifiedWorkspace: env.REQUIRE_VERIFIED_JOBSEEKER_WORKSPACE,
       staffJobReview: env.REQUIRE_STAFF_JOB_REVIEW,
       approvedEmployerSubmissions: env.REQUIRE_APPROVED_EMPLOYER_SUBMISSIONS,
+      providers: {
+        mongodb: { configured: Boolean(env.MONGODB_URI) && !env.MONGODB_IN_MEMORY },
+        cloudinary: { configured: Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET), active: false },
+        resend: { configured: Boolean(env.RESEND_API_KEY), active: env.mailTransport === 'resend' },
+        redis: { configured: Boolean(env.REDIS_URL), active: false },
+        googleOAuth: { configured: env.googleEnabled, active: env.googleEnabled },
+      },
     });
   },
 };

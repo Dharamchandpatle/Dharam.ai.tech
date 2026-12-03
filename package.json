@@ -31,7 +31,8 @@
     "db:backup": "node scripts/db-maintenance.mjs backup",
     "db:restore": "node scripts/db-maintenance.mjs restore",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build && npm run routes:check",
-    "routes:check": "node scripts/check-routes.mjs"
+    "routes:check": "node scripts/check-routes.mjs",
+    "api:docs": "node scripts/generate-api-docs.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

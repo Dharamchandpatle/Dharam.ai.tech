@@ -128,6 +128,8 @@ export const PERMISSION_ACTIONS = [
   'delete',
   'publish',
   'approve',
+  'reject',
+  'import',
   'export',
   'configure',
   'manage',
@@ -216,6 +218,9 @@ export const REPORT_REASONS = [
   'incorrect_details',
   'duplicate',
   'broken_link',
+  'suspicious_company',
+  'fraudulent_recruitment',
+  'inappropriate_content',
   'other',
 ] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];

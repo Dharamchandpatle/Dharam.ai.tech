@@ -33,7 +33,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     link('Expired jobs', '/admin/jobs?status=expired', 'job:read'), link('Rejected submissions', '/admin/review?status=rejected', 'submission:read'),
     link('Rejected jobs', '/admin/jobs?status=rejected', 'job:read'),
     link('Archived jobs', '/admin/jobs?status=archived', 'job:read'), link('Reported jobs', '/admin/review?tab=reports&targetType=Job', 'report:read'),
-    link('Job imports', '/admin/imports?tab=upload', 'import:update'),
+    link('Job imports', '/admin/imports?tab=upload', 'import:import'),
   ] },
   { label: 'Company management', icon: Building2Icon, links: [
     link('All companies', '/admin/companies', 'company:read'), link('Add company', '/admin/companies/new', 'company:manage'),
@@ -111,7 +111,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
 export const ADMIN_ACTIONS = [
   link('Create job', '/admin/jobs/new', 'job:create'), link('Add company', '/admin/companies/new', 'company:manage'),
   link('Create article', '/admin/articles/new', 'article:create'), link('Create announcement', '/admin/announcements/new', 'notification:create'),
-  link('Edit banners', '/admin/content/edit/banners', 'setting:configure'), link('Import jobs', '/admin/imports?tab=upload', 'import:update'),
+  link('Edit banners', '/admin/content/edit/banners', 'setting:configure'), link('Import jobs', '/admin/imports?tab=upload', 'import:import'),
   link('Manage reports', '/admin/review?tab=reports', 'report:read'), link('Invite staff', '/admin/staff/new', '*:manage'),
 ];
 

@@ -21,6 +21,8 @@ const reportSchema = new Schema(
       required: true,
     },
     status: { type: String, enum: REPORT_STATUSES, default: 'open' },
+    assignee: { type: Schema.Types.ObjectId, ref: 'Admin', default: null }, assigneeName: String,
+    history: { type: [new Schema({ actor: { type: Schema.Types.ObjectId, ref: 'Admin' }, at: Date, status: String, action: String, note: String }, { _id: false })], default: [] },
     resolvedBy: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
     resolvedAt: { type: Date, default: null },
     resolutionNote: { type: String, trim: true, maxlength: 2000, default: null },

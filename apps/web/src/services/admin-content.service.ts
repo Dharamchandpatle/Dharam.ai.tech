@@ -20,11 +20,17 @@ export interface SeoOverview {
   sitemapsGeneratedAt: string;
   expiredListingsHidden: number;
   brokenApplyLinks: { count: number; sample: { title: string; slug: string; checkedAt: string | null }[] };
+  brokenInternalLinks?: { count: number; sample: string[] };
   noindexArticles: number;
   slugRedirects: number;
   articleMetadata: {
     missingDescription: number;
     missingDescriptionSample: { title: string; slug: string }[];
+    duplicateTitleGroups: { title: string; count: number; slugs: string[] }[];
+  };
+  listingMetadata?: {
+    missingDescription: number;
+    missingDescriptionSample: { name: string; slug: string }[];
     duplicateTitleGroups: { title: string; count: number; slugs: string[] }[];
   };
 }

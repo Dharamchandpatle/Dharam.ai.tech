@@ -166,11 +166,11 @@ export const articleService = {
   },
 
   /** Public detail. Drafts, archived and not-yet-due articles look exactly like missing ones. */
-  async getPublic(slug: string): Promise<ArticleDetailDTO> {
+  async getPublic(slug: string, countView = true): Promise<ArticleDetailDTO> {
     const row = await Article.findOne({ slug, status: 'published', publishedAt: { $lte: new Date() } }).lean<ArticleRow>();
     if (!row) throw ApiError.notFound('Article');
     // Counter is informational. A failed increment must not fail the page.
-    Article.updateOne({ _id: row._id }, { $inc: { views: 1 } }, { timestamps: false }).catch((err: unknown) => logger.warn({ err, slug }, 'Failed to count article view'));
+    if (countView) Article.updateOne({ _id: row._id }, { $inc: { views: 1 } }, { timestamps: false }).catch((err: unknown) => logger.warn({ err, slug }, 'Failed to count article view'));
     return { ...detailOf(row), ...await relatedLinks(row, true) };
   },
 

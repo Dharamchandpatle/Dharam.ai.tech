@@ -10,6 +10,7 @@ const auditLogSchema = new Schema(
           kind: { type: String, enum: ACTOR_MODELS, required: true },
           id: { type: Schema.Types.ObjectId, default: null },
           email: { type: String, default: null },
+          role: { type: String, default: null },
         },
         { _id: false },
       ),
@@ -35,6 +36,8 @@ const auditLogSchema = new Schema(
       default: null,
     },
     metadata: { type: Schema.Types.Mixed, default: null },
+    result: { type: String, enum: ['success', 'failure'], default: 'success' },
+    reason: { type: String, maxlength: 200, default: null },
     ip: { type: String, default: null },
     userAgent: { type: String, maxlength: 500, default: null },
     requestId: { type: String, default: null },
@@ -60,6 +63,7 @@ auditLogSchema.pre('save', function () {
 auditLogSchema.index({ 'resource.type': 1, 'resource.id': 1, createdAt: -1 });
 auditLogSchema.index({ 'actor.kind': 1, 'actor.id': 1, createdAt: -1 });
 auditLogSchema.index({ action: 1, createdAt: -1 });
+auditLogSchema.index({ result: 1, createdAt: -1 });
 auditLogSchema.index({ createdAt: -1 });
 
 export type IAuditLog = InferSchemaType<typeof auditLogSchema>;

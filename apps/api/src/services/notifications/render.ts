@@ -87,4 +87,4 @@ ${rows ? `<tr><td><table role="presentation" width="100%">${rows}</table></td></
 }
 
 /** Where a one-click unsubscribe for a category goes. Served by the API, so it works without the web app. */
-export const unsubscribeUrlFor = (token: string) => `${env.WEB_APP_URL.replace(/\/$/, '')}/api/v1/notifications/unsubscribe?token=${encodeURIComponent(token)}`;
+export const unsubscribeUrlFor = (token: string) => `${(env.PUBLIC_API_ORIGIN || env.WEB_APP_URL).replace(/\/$/, '')}/api/v1/notifications/unsubscribe?token=${encodeURIComponent(token)}`;

@@ -3,11 +3,11 @@ import { BRAND } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
-import { Announcement, Application, JobAlert, NotificationDelivery, SavedJob, User } from '../../models';
+import { Announcement, Application, JobAlert, Notification, NotificationDelivery, SavedJob, User } from '../../models';
 import { ApiError } from '../../utils/api-error';
 import { recordAudit } from '../audit.service';
 import { notificationService } from '../notification.service';
-import { enqueue } from './delivery.service';
+import { categoryAllowed, enqueue, type Prefs } from './delivery.service';
 import { renderNotificationEmail, unsubscribeUrlFor } from './render';
 import { unsubscribeToken, verifyLinkToken } from './tokens';
 
@@ -17,24 +17,24 @@ import { unsubscribeToken, verifyLinkToken } from './tokens';
  * creates nothing new. Consent and preferences are enforced by the delivery queue, not here, so no path can skip them.
  */
 
-const MAX_AUDIENCE = 20_000;
+const PAGE_SIZE = 250;
 
-type Audience = { _id: Types.ObjectId; name: string; email: string; emailVerifiedAt: Date | null }[];
+type Audience = (Prefs & { _id: Types.ObjectId; name: string; email: string; emailVerifiedAt: Date | null })[];
 
-async function audienceFor(audience: string): Promise<Audience> {
-  const base = { status: 'active' };
-  if (audience === 'all_seekers') {
-    return User.find(base).select('name email emailVerifiedAt').limit(MAX_AUDIENCE).lean<Audience>();
+async function* audienceFor(audience: string) {
+  if (!['all_seekers','alert_subscribers','saved_job_seekers'].includes(audience)) throw ApiError.badRequest('Unknown audience.');
+  let after: Types.ObjectId | undefined;
+  for (;;) {
+    const people: Audience = await User.find({ status: 'active', ...(after && { _id: { $gt: after } }) }).sort({ _id: 1 }).limit(PAGE_SIZE)
+      .select('name email emailVerifiedAt consent notificationSettings notificationPreferences').lean<Audience>();
+    if (!people.length) return;
+    const ids = people.map(p => p._id);
+    const matches = audience === 'alert_subscribers' ? await JobAlert.distinct('user', { user: { $in: ids }, isActive: true })
+      : audience === 'saved_job_seekers' ? await SavedJob.distinct('user', { user: { $in: ids } }) : ids;
+    const eligible = new Set(matches.map(String));
+    for (const person of people) if (eligible.has(String(person._id))) yield person;
+    after = people[people.length - 1]!._id;
   }
-  if (audience === 'alert_subscribers') {
-    const ids = await JobAlert.distinct('user', { isActive: true });
-    return User.find({ ...base, _id: { $in: ids } }).select('name email emailVerifiedAt').limit(MAX_AUDIENCE).lean<Audience>();
-  }
-  if (audience === 'saved_job_seekers') {
-    const ids = await SavedJob.distinct('user', {});
-    return User.find({ ...base, _id: { $in: ids } }).select('name email emailVerifiedAt').limit(MAX_AUDIENCE).lean<Audience>();
-  }
-  throw ApiError.badRequest('Unknown audience.');
 }
 
 export const campaignService = {
@@ -85,23 +85,26 @@ export const campaignService = {
    * Returns the number of announcements expanded during this pass.
    */
   async runDue(now = new Date()): Promise<number> {
-    const due = await Announcement.find({ status: 'scheduled', scheduledAt: { $lte: now } }).sort({ scheduledAt: 1 }).limit(5).lean<{ _id: Types.ObjectId; title: string; body: string; category: NotificationCategory; audience: string; channels: { email: boolean; inApp: boolean }; link: string | null }[]>();
+    const dueFilter = { $or: [{ status: 'scheduled', scheduledAt: { $lte: now } }, { status: 'sending', startedAt: { $lt: new Date(now.getTime() - 15 * 60_000) } }] };
+    const due = await Announcement.find(dueFilter).sort({ scheduledAt: 1 }).limit(5).lean<{ _id: Types.ObjectId; title: string; body: string; category: NotificationCategory; audience: string; channels: { email: boolean; inApp: boolean }; link: string | null }[]>();
     let expanded = 0;
     for (const a of due) {
       // Claim first, so two workers cannot expand the same announcement.
-      const claimed = await Announcement.updateOne({ _id: a._id, status: 'scheduled' }, { $set: { status: 'sending', startedAt: now } });
+      const claimed = await Announcement.updateOne({ _id: a._id, ...dueFilter }, { $set: { status: 'sending', startedAt: now } });
       if (claimed.modifiedCount === 0) continue;
       try {
-        const audience = await audienceFor(a.audience);
+        let targeted = 0;
         let queued = 0;
-        for (const person of audience) {
+        for await (const person of audienceFor(a.audience)) {
+          targeted++;
+          if (targeted % PAGE_SIZE === 0) await Announcement.updateOne({ _id: a._id, status: 'sending' }, { $set: { startedAt: new Date() } });
           const uid = String(person._id);
-          if (a.channels.inApp) {
+          if (a.channels.inApp && categoryAllowed(person, a.category).allowed) {
             const markerKey = `announcement-inapp:${a._id}:${uid}`;
             const marked = await NotificationDelivery.exists({ key: markerKey });
             if (!marked) {
-              await notificationService.create('User', uid, { type: 'system', title: a.title, message: a.body.slice(0, 300), link: a.link });
-              await NotificationDelivery.create({ key: markerKey, recipient: person._id, recipientModel: 'User', category: a.category, channel: 'in_app', status: 'sent', transactional: false, announcement: a._id, sentAt: now }).catch(() => undefined);
+              await Notification.updateOne({ deliveryKey: markerKey }, { $setOnInsert: { recipient: person._id, recipientModel: 'User', type: 'system', title: a.title, message: a.body.slice(0, 300), link: a.link } }, { upsert: true });
+              await NotificationDelivery.updateOne({ key: markerKey }, { $setOnInsert: { recipient: person._id, recipientModel: 'User', category: a.category, channel: 'in_app', status: 'sent', transactional: false, announcement: a._id, sentAt: now } }, { upsert: true });
             }
           }
           if (a.channels.email) {
@@ -116,7 +119,7 @@ export const campaignService = {
             if (result.created) queued++;
           }
         }
-        await Announcement.updateOne({ _id: a._id }, { $set: { status: 'sent', completedAt: now, 'stats.targeted': audience.length, 'stats.queued': queued } });
+        await Announcement.updateOne({ _id: a._id }, { $set: { status: 'sent', completedAt: now, 'stats.targeted': targeted, 'stats.queued': queued } });
         expanded++;
       } catch (err) {
         logger.error({ err, announcement: String(a._id) }, 'Announcement expansion failed; it will be retried');

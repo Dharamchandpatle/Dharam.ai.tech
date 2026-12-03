@@ -151,6 +151,8 @@ export const adminController = {
 
   // ---------- reports ----------
 
+  async reportSummary(_req: Request, res: Response) { sendSuccess(res, await adminReviewService.reportSummary()); },
+  async reportModerators(_req: Request, res: Response) { sendSuccess(res, await adminReviewService.moderators()); },
   async listReports(_req: Request, res: Response) {
     const query = validatedQuery(res, adminReportListQuerySchema);
     const { items, pagination } = await adminReviewService.listReports(query);
@@ -161,6 +163,7 @@ export const adminController = {
   async triageReport(req: Request, res: Response) {
     const { id } = validatedParams(res, idParams);
     const input = adminReportTriageSchema.parse(req.body);
+    if (input.archiveArticle) assertCan(res, 'article:publish');
     if (input.closeListing) assertCan(res, 'job:update');
     sendSuccess(res, await adminReviewService.triage(id, input, actorOf(res), ctxOf(req, res)));
   },
@@ -222,6 +225,10 @@ export const adminController = {
     sendSuccess(res, await adminPeopleService.inviteStaff(input, actorOf(res), ctxOf(req, res)), 201);
   },
 
+  async revokeStaffSessions(_req: Request, res: Response) {
+    await adminPeopleService.revokeStaffSessions(validatedParams(res, idParams).id, actorOf(res));
+    res.status(204).end();
+  },
   async setStaffRole(req: Request, res: Response) {
     const { id } = validatedParams(res, idParams);
     const input = adminStaffRoleSchema.parse(req.body);
@@ -267,6 +274,11 @@ export const adminController = {
     const { items, pagination } = await adminPeopleService.listAudit(query);
     res.setHeader('Cache-Control', 'no-store');
     sendPaginated(res, items, pagination);
+  },
+
+  async exportAudit(_req: Request, res: Response) {
+    const query = validatedQuery(res, adminAuditQuerySchema);
+    sendCsv(res, `audit-${new Date().toISOString().slice(0, 10)}.csv`, await adminPeopleService.exportAudit(query));
   },
 };
 

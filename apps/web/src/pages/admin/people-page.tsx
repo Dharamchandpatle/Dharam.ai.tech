@@ -1,3 +1,4 @@
+import { hasPermission } from '@jobsetu/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -284,6 +285,7 @@ function StaffList({ onNotice }: { onNotice: (m: string) => void }) {
 
 function StaffRow({ member, roleOptions, canManage, onDone }: { member: StaffMember; roleOptions: string[]; canManage: boolean; onDone: (m: string) => void }) {
   const [error, setError] = useState<string | null>(null);
+  const revoke = useMutation({ mutationFn: () => adminService.revokeStaffSessions(member.id), onSuccess: () => onDone('Staff sessions revoked.'), onError: () => setError('Unable to revoke these sessions.') });
   const setRole = useMutation({
     mutationFn: (role: string) => adminService.setStaffRole(member.id, role),
     onSuccess: () => onDone(`${member.name} now has the new role.`),
@@ -304,7 +306,7 @@ function StaffRow({ member, roleOptions, canManage, onDone }: { member: StaffMem
         {canManage ? (
           <>
             <label htmlFor={`role-${member.id}`} className="sr-only">Role for {member.name}</label>
-            <Select id={`role-${member.id}`} className="w-auto" value={member.role?.slug ?? ''} disabled={setRole.isPending} onChange={(e) => setRole.mutate(e.target.value)}>
+            <Select id={`role-${member.id}`} className="w-auto" value={member.role?.slug ?? ''} disabled={setRole.isPending} onChange={(e) => { if (window.confirm(`Assign ${member.name} the ${e.target.value} role and end current sessions?`)) setRole.mutate(e.target.value); }}>
               {roleOptions.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>
               ))}
@@ -316,8 +318,9 @@ function StaffRow({ member, roleOptions, canManage, onDone }: { member: StaffMem
       </td>
       <td className="px-4 py-3">
         <Badge variant={member.status === 'suspended' ? 'destructive' : 'outline'}>{member.status}</Badge>
+        {canManage && member.status === 'active' && <Button size="sm" variant="outline" disabled={revoke.isPending} onClick={() => { if (window.confirm(`Sign ${member.name} out of all devices?`)) revoke.mutate(); }}>Revoke sessions</Button>}
         {canManage && member.status !== 'pending' && (
-          <Button size="sm" variant="ghost" className="ml-2" disabled={setStatus.isPending} onClick={() => setStatus.mutate(member.status === 'suspended' ? 'active' : 'suspended')}>
+          <Button size="sm" variant="ghost" className="ml-2" disabled={setStatus.isPending} onClick={() => { const next = member.status === 'suspended' ? 'active' : 'suspended'; if (window.confirm(`Change ${member.name} to ${next}?`)) setStatus.mutate(next); }}>
             {member.status === 'suspended' ? 'Reactivate' : 'Suspend'}
           </Button>
         )}
@@ -381,11 +384,14 @@ function PermissionEditor({ role, byResource, editable, onSaved }: { role: RoleR
           </p>
           {editable && (
             <div className="flex gap-2">
-              <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save permissions'}</Button>
+              <Button size="sm" disabled={!dirty || save.isPending} onClick={() => { if (window.confirm(`Apply these permissions to every ${role.name} account?`)) save.mutate(); }}>{save.isPending ? 'Saving…' : 'Save permissions'}</Button>
               <Button size="sm" variant="ghost" disabled={!dirty} onClick={() => setSelected(role.permissions)}>Discard</Button>
             </div>
           )}
         </div>
+        <details className="text-sm"><summary>Preview effective permissions</summary>
+          <p className="mt-2 break-words">{Object.values(byResource).flat().filter(key => role.locked || hasPermission(selected, key)).join(', ') || 'No permissions'}</p>
+        </details>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Object.entries(byResource).map(([resource, keys]) => (

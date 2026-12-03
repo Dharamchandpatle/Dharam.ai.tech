@@ -1,3 +1,7 @@
+import { listPageSettings, savePageSettings } from '../services/seo/page-settings';
+import { SeoPage } from '../models/seo-page.model';
+import { brandingCmsSchema, paginationQuerySchema, seoPageSchema, seoPathSchema } from '@jobsetu/shared';
+import { CmsEntry } from '../models';
 import { SITEMAP_CHUNK_SIZE, objectIdSchema, seoLandingQuerySchema, seoRedirectCreateSchema, seoRedirectListSchema, seoResolveQuerySchema, sitemapParamsSchema, sitemapQuerySchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { env } from '../config/env';
@@ -25,7 +29,8 @@ export const seoController = {
     const settings = await seoSettings();
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', CRAWL_CACHE);
-    res.send(robotsTxt(env.WEB_APP_URL, settings.indexingEnabled));
+    const cms = await CmsEntry.findOne({ key: 'branding' }).select('live').lean();
+    res.send(robotsTxt(env.WEB_APP_URL, settings.indexingEnabled, brandingCmsSchema.safeParse(cms?.live).data?.disallowPaths));
   },
 
   async sitemapIndex(_req: Request, res: Response) {
@@ -68,6 +73,28 @@ export const seoController = {
   async overview(_req: Request, res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     sendSuccess(res, await seoOverview());
+  },
+
+  async pages(req: Request, res: Response) {
+    const { page, limit } = paginationQuerySchema.parse(req.query);
+    const result = await listPageSettings(page, limit);
+    res.setHeader('Cache-Control', 'no-store');
+    sendPaginated(res, result.items, result.pagination);
+  },
+
+  async savePage(req: Request, res: Response) {
+    const input = seoPageSchema.parse(req.body);
+    await savePageSettings(input);
+    await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.page_update', resource: { type: 'SeoPage' }, changes: { after: input } });
+    sendSuccess(res, input);
+  },
+
+  async removePage(req: Request, res: Response) {
+    const path = seoPathSchema.parse(req.query.path);
+    const row = await SeoPage.findByIdAndDelete(path).lean();
+    if (!row) throw ApiError.notFound('Page settings');
+    await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.page_remove', resource: { type: 'SeoPage' }, changes: { before: { path } } });
+    res.status(204).end();
   },
 
   async redirects(req: Request, res: Response) {

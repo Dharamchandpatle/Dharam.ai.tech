@@ -5,10 +5,10 @@ import { JobCardSkeleton } from '@/components/jobs/job-card';
 import { JobRowSkeleton } from '@/components/jobs/job-row';
 
 /** Generic page-level skeleton, shown while a lazily loaded route chunk is fetched. */
-export function PageSkeleton() {
+export function PageSkeleton({ label = 'Loading page' }: { label?: string } = {}) {
   return (
     <PageContainer className="space-y-4 py-10" >
-      <div aria-busy="true" aria-label="Loading page" role="status" className="space-y-4">
+      <div aria-busy="true" aria-label={label} role="status" className="space-y-4">
         <Skeleton className="h-8 w-1/3" />
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-40 w-full" />

@@ -2,7 +2,7 @@
 
 This guide explains how an administrator adds, configures, tests and disables a job source, and how imported listings
 are reviewed, verified and kept up to date. Everything here runs through the admin API under `/api/v1/admin/import`.
-The web console does not yet have screens for this; see "Limits" below.
+The web console exposes sources, upload, staged review, history and health under `/admin/imports`.
 
 ## Principles the engine enforces
 
@@ -201,18 +201,16 @@ Use the template as a starting point: `GET /api/v1/admin/import/template.csv`.
 2. `POST /import/upload/commit` with the same body. Stages the rows under an upload run, which keeps identifiers from
    different uploads apart.
 
-Files are limited to 2 MB. A mapped column the file does not have is refused before any row is read. A row with the
+Uploads are limited to 100 KB. A mapped column the file does not have is refused before any row is read. A row with the
 wrong number of columns is reported with its line number.
 
 ## Limits
 
-- **Excel files are not supported.** Export the spreadsheet as CSV first.
+- The staff upload screen reads CSV and the first worksheet of an .xlsx file (100 KB file limit). Use the first row for column names. Preview the field mapping, correct errors and stage the batch for review. Older binary .xls files require conversion.
 - **Only generic feed connectors exist** (`csv_url`, `json_url`, plus CSV upload). Partner-specific career APIs need their
   own connector, written against that partner's agreed contract.
-- **No administrator screens yet** for sources, the review queue, uploads or the health dashboard. Everything is available
-  through the API. The engine is complete; the screens are not.
-- **Background work runs inside the API process.** It is safe for a single instance. Several instances need a shared
-  queue (Redis or similar) before they run the schedule.
+- **Admin screens** for sources, upload, review, history and health are under `/admin/imports`.
+- **Background work runs inside the API process.** A MongoDB task lease coordinates scheduled work across API workers.
 - **Company matching is by exact name** (ignoring case). Near matches are never guessed.
 - **Staged records are kept** until they are approved or rejected. Nothing purges them yet.
 - **Notifications** about failing sources or broken links appear on the dashboard only. No email is sent.
@@ -223,12 +221,14 @@ wrong number of columns is reported with its line number.
 |---|---|---|
 | GET / POST | `/import/sources` | `import:read` / `import:update` |
 | GET / PATCH | `/import/sources/:id` | `import:read` / `import:update` |
-| POST | `/import/sources/:id/test` | `import:update` |
-| POST | `/import/sources/:id/run` | `import:update` |
+| POST | `/import/sources/:id/test` | `import:import` |
+| POST | `/import/sources/:id/run` | `import:import` |
 | GET | `/import/runs`, `/import/runs/:id/errors.csv` | `import:read` |
 | GET | `/import/staged` | `import:read` |
-| POST | `/import/staged/:id/approve`, `/reject`, `/import/staged/bulk` | `import:approve` |
-| POST | `/import/upload/preview`, `/import/upload/commit` | `import:update` |
+| POST | `/import/staged/:id/approve` | `import:approve` and `job:publish` |
+| POST | `/import/staged/:id/reject` | `import:reject` |
+| POST | `/import/staged/bulk` | `import:approve` and `job:publish` for approval, `import:reject` for rejection |
+| POST | `/import/upload/preview`, `/import/upload/commit`, `/import/staged/:id/retry` | `import:import` |
 | GET | `/import/template.csv` | `import:read` |
 | GET | `/import/health` | `import:read` |
 | POST | `/import/automation/run`, `/import/links/check` | `import:update` |
@@ -246,3 +246,5 @@ The rules above are covered by tests:
   rate limits and link health.
 - `tests/import-admin.test.ts`: permissions per role, source configuration checks, manual creation, uploads, verification
   and reports.
+
+Each scheduled task acquires a MongoDB lease. Manual maintenance and link checks share the publishing task’s lease. Publishing an approved row also requires `job:publish`. Correct invalid mapped fields from the review queue and retry before approval. Staging and publication are separate operations.

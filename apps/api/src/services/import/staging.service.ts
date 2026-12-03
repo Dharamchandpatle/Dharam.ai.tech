@@ -1,4 +1,5 @@
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
+import { startOfTodayIST } from '../../repositories/job.repository';
 import { buildSearchText } from '../job-search-text';
 import { Company, Job, JobSource, Location, Skill, StagedJob } from '../../models';
 import { ApiError } from '../../utils/api-error';
@@ -50,7 +51,7 @@ async function companyFor(candidate: Candidate, companyId?: string): Promise<{ i
     .select('name')
     .lean<{ _id: Types.ObjectId; name: string } | null>();
   if (!match) {
-    throw ApiError.conflict(`No company named “${candidate.companyName}” exists on JobSetu. Choose the company for this listing, or create it first. Imports never create companies silently.`);
+    throw ApiError.conflict(`No company named “${candidate.companyName}” exists on DharamAiTech. Choose the company for this listing, or create it first. Imports never create companies silently.`);
   }
   return { id: match._id, name: match.name };
 }
@@ -72,14 +73,14 @@ async function locationFor(city: string): Promise<Types.ObjectId[]> {
  * Creates the live (or scheduled) job for an approved candidate. Attribution records the source, the source's own identifier,
  * the link back to the official page, when it was imported, when the source last listed it, and who approved it.
  */
-export async function createJobFromStaged(staged: StagedRow, company: { id: Types.ObjectId; name: string }, opts: { actor: StaffActor; publishAt: Date | null; sourceDefaults?: { sector?: string }; now?: Date; sector?: string }) {
+export async function createJobFromStaged(staged: StagedRow, company: { id: Types.ObjectId; name: string }, opts: { actor: StaffActor; publishAt: Date | null; sourceDefaults?: { sector?: string }; now?: Date; sector?: string; session?: ClientSession }) {
   const c = staged.fields;
   const now = opts.now ?? new Date();
   const scheduled = opts.publishAt !== null && opts.publishAt > now;
   const status = scheduled ? 'draft' : 'published';
   const [skills, locations] = await Promise.all([skillsFor(c.skills), locationFor(c.city)]);
   const sourceName = staged.sourceName;
-  const job = await Job.create({
+  const job = new Job({
     title: c.title,
     slug: newJobSlug(c.title, company.name),
     company: company.id,
@@ -131,6 +132,7 @@ export async function createJobFromStaged(staged: StagedRow, company: { id: Type
       tags: [],
     }),
   });
+  await job.save({ session: opts.session });
   return job;
 }
 
@@ -141,6 +143,7 @@ export const stagingService = {
     if (s.status === 'invalid') throw ApiError.conflict('This record has errors and cannot be approved. Fix the source row and import again.');
     if (!['needs_review', 'duplicate_review'].includes(s.status)) throw ApiError.conflict(`This record is already ${s.status}.`);
 
+    if (opts.duplicateDecision === 'skip' && !s.duplicateOf.length) throw ApiError.badRequest('Only a duplicate listing can be skipped.');
     if (s.duplicateOf.length > 0) {
       if (!opts.duplicateDecision) throw ApiError.conflict('This listing may already exist. Choose “create” to publish it anyway, or “skip” if it is the same job.');
       const sameSource = s.duplicateOf.some((d) => d.reason === 'already_imported');
@@ -148,7 +151,8 @@ export const stagingService = {
         throw ApiError.conflict('This exact source record was already imported. Skip it, or update the existing job.');
       }
       if (opts.duplicateDecision === 'skip') {
-        await StagedJob.updateOne({ _id: s._id }, { $set: { status: 'rejected', reviewedBy: actor.id, reviewedAt: new Date(), reviewNote: 'Skipped as a duplicate of an existing job.' } });
+        const skip = await StagedJob.updateOne({ _id: s._id, status: s.status },  { $set: { status: 'rejected', reviewedBy: actor.id, reviewedAt: new Date(), reviewNote: 'Skipped as a duplicate of an existing job.' } });
+        if (!skip.matchedCount) throw ApiError.conflict('The staged listing changed.');
         await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'import.skip_duplicate', resource: { type: 'StagedJob', id: s._id }, changes: { after: { status: 'rejected' } }, metadata: { duplicateOf: s.duplicateOf.map((d) => String(d.job)) }, context: context as never });
         return { status: 'rejected' as const };
       }
@@ -159,15 +163,16 @@ export const stagingService = {
     const publishAt = opts.publishAt ? new Date(opts.publishAt) : null;
     const policyScheduled = sourceDoc?.publishPolicy === 'scheduled';
     if (policyScheduled && !publishAt) throw ApiError.badRequest('This source publishes on a scheduled date. Give the publish date.');
-    const job = await createJobFromStaged(s, company, {
-      actor,
-      publishAt: policyScheduled ? publishAt : null,
-      sourceDefaults: sourceDoc?.defaults,
+    if (publishAt && publishAt <= new Date()) throw ApiError.badRequest('Choose a future publication time.');
+    if (s.fields.deadline && new Date(s.fields.deadline) < startOfTodayIST(publishAt ?? new Date())) throw ApiError.badRequest('The deadline must cover the publication date.');
+    const job = await StagedJob.db.transaction(async session => {
+      const claimed = await StagedJob.updateOne({ _id: s._id, status: s.status, lastSeenAt: s.lastSeenAt }, { $set: { status: 'approved' } }, { session });
+      if (!claimed.matchedCount) throw ApiError.conflict('The staged listing changed. Refresh and review it again.');
+      const result = await createJobFromStaged(s, company, { actor, publishAt, sourceDefaults: sourceDoc?.defaults, session });
+      await StagedJob.updateOne({ _id: s._id }, { $set: { status: result.status === 'published' ? 'published' : 'approved',
+        job: result._id, reviewedBy: actor.id, reviewedAt: new Date() } }, { session });
+      return result;
     });
-    await StagedJob.updateOne(
-      { _id: s._id },
-      { $set: { status: job.status === 'published' ? 'published' : 'approved', job: job._id, reviewedBy: actor.id, reviewedAt: new Date() } },
-    );
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
       action: 'import.approve',
@@ -183,7 +188,8 @@ export const stagingService = {
     const s = await StagedJob.findById(stagedId).select('status sourceIdentifier').lean<{ status: string; sourceIdentifier: string } | null>();
     if (!s) throw ApiError.notFound('Staged listing');
     if (['approved', 'published'].includes(s.status)) throw ApiError.conflict('An approved listing cannot be rejected here. Close the live job instead.');
-    await StagedJob.updateOne({ _id: stagedId }, { $set: { status: 'rejected', reviewedBy: actor.id, reviewedAt: new Date(), reviewNote: reason } });
+    const changed = await StagedJob.updateOne({ _id: stagedId, status: s.status },  { $set: { status: 'rejected', reviewedBy: actor.id, reviewedAt: new Date(), reviewNote: reason } });
+    if (!changed.matchedCount) throw ApiError.conflict('The staged listing changed.');
     await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'import.reject', resource: { type: 'StagedJob', id: stagedId }, changes: { after: { status: 'rejected' } }, metadata: { reason }, context: context as never });
     return { status: 'rejected' as const };
   },

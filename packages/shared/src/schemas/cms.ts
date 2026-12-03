@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BRAND } from '../constants/brand';
 import { objectIdSchema, slugSchema } from './common';
 import { mediaLinkSchema } from './platform-operations';
 import { HOME_SECTIONS } from './site-content';
@@ -79,17 +80,39 @@ export const footerCmsSchema = z.object({
 }).strict();
 export type FooterCms = z.output<typeof footerCmsSchema>;
 
+export const SOCIAL_PLATFORMS = {
+  x: 'X (Twitter)', whatsapp: 'WhatsApp', instagram: 'Instagram', discord: 'Discord',
+  telegram: 'Telegram', linkedin: 'LinkedIn',
+} as const;
+export type SocialPlatform = keyof typeof SOCIAL_PLATFORMS;
+const socialPlatform = z.enum(['x', 'whatsapp', 'instagram', 'discord', 'telegram', 'linkedin']);
+const socialLink = z.object({
+  platform: socialPlatform, name: label(40), url: cmsHttps.nullable(), enabled: z.boolean(),
+  order: z.number().int().min(0).max(999), tooltip: text(80), openInNewTab: z.boolean(),
+  desktop: z.boolean(), mobile: z.boolean(), footer: z.boolean(), floating: z.boolean(),
+}).strict();
+export const socialMediaCmsSchema = z.object({
+  floatingEnabled: z.boolean(), position: z.enum(['right', 'left']), defaultExpanded: z.boolean(),
+  desktop: z.boolean(), mobile: z.boolean(),
+  links: z.array(socialLink).max(6).refine((rows) => uniqueBy(rows, (row) => row.platform), 'Each platform can appear once'),
+}).strict();
+export type SocialMediaCms = z.output<typeof socialMediaCmsSchema>;
+export type SocialMediaLink = SocialMediaCms['links'][number];
+
 export const BANNER_PLACEMENTS = ['home_top', 'home_sections', 'jobs', 'job_detail', 'companies', 'articles', 'sidebar', 'announcement_bar'] as const;
 export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number];
 export const BANNER_TYPES = ['promotion', 'important', 'new_feature', 'hiring_alert', 'maintenance', 'community'] as const;
 export const bannerCmsSchema = z.object({
   items: z.array(z.object({
     id: slugSchema, type: z.enum(BANNER_TYPES), title: label(120), description: text(350),
+    advertiser: text(100).optional(), campaign: text(100).optional(), utmCampaign: z.string().regex(/^[a-zA-Z0-9_-]{0,80}$/).optional(),
+    promotionKind: z.enum(['advertisement', 'sponsored_job', 'featured_company']).optional(), entitySlug: slugSchema.optional(),
     image: mediaLinkSchema.nullable(), mobileImage: mediaLinkSchema.nullable(), imageAlt: text(200), cta: optionalLink,
     placement: z.enum(BANNER_PLACEMENTS), priority: z.number().int().min(0).max(1000),
     startsAt: z.string().datetime({ offset: true }).nullable(), endsAt: z.string().datetime({ offset: true }).nullable(),
     active: z.boolean(), audience: z.enum(['everyone', 'guests', 'job_seekers', 'employers']), device, dismissible: z.boolean(),
-  }).strict().refine((item) => !item.startsAt || !item.endsAt || Date.parse(item.startsAt) < Date.parse(item.endsAt),
+  }).strict().refine(item => !item.promotionKind || item.promotionKind === 'advertisement' || (item.type === 'promotion' && !!item.entitySlug),
+    { path: ['entitySlug'], message: 'Select promotion and enter the listing slug.' }).refine((item) => !item.startsAt || !item.endsAt || Date.parse(item.startsAt) < Date.parse(item.endsAt),
     { path: ['endsAt'], message: 'End time must follow the start time' })).max(25)
     .refine((rows) => uniqueBy(rows, (row) => row.id), 'Banner IDs must be unique'),
 }).strict();
@@ -98,14 +121,22 @@ export type CmsBanner = BannerCms['items'][number];
 export function bannerIsActive(item: CmsBanner, now = Date.now()) {
   return item.active && (!item.startsAt || Date.parse(item.startsAt) <= now) && (!item.endsAt || Date.parse(item.endsAt) > now);
 }
-export const bannerEventSchema = z.object({ id: slugSchema, event: z.enum(['impression', 'click']) }).strict();
+export const bannerEventSchema = z.object({ id: slugSchema, event: z.enum(['impression', 'click', 'landing', 'referral']),
+  path: z.string().max(300).regex(/^\/[a-z0-9/-]*$/).optional() }).strict();
 
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Use a six-digit hex color');
 export const brandingCmsSchema = z.object({
   name: text(40), tagline: text(140), description: text(360), logo: mediaLinkSchema.nullable(), darkLogo: mediaLinkSchema.nullable(),
+  mobileLogo: mediaLinkSchema.nullable().optional(),
+  googleVerification: z.string().regex(/^[a-zA-Z0-9_-]{0,160}$/).optional(),
+  bingVerification: z.string().regex(/^[a-zA-Z0-9_-]{0,160}$/).optional(),
+  homeBreadcrumb: text(40).optional(),
+  disallowPaths: z.array(z.string().max(180).regex(/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*\/?$/, 'Enter one public path per line')).max(40).optional(),
   favicon: mediaLinkSchema.nullable(), primary: hexColor.nullable(), secondary: hexColor.nullable(), contact: text(200),
   supportEmail: z.string().trim().email().max(254).nullable(), metaTitle: text(70), metaDescription: text(170), socialImage: mediaLinkSchema.nullable(),
-}).strict();
+}).strict().transform((brand) => brand.name.toLowerCase() === 'jobsetu'
+  ? { ...brand, name: BRAND.name, metaTitle: brand.metaTitle.replace(/\bJobSetu\b/gi, BRAND.name) }
+  : brand);
 export type BrandingCms = z.output<typeof brandingCmsSchema>;
 
 const timezone = z.string().max(80).refine((value) => {
@@ -123,7 +154,7 @@ export const staticPageCmsSchema = z.object({
   ownerReviewed: z.boolean(),
 }).strict();
 export type StaticPageCms = z.output<typeof staticPageCmsSchema>;
-export const CMS_KEYS = ['home', 'navigation', 'footer', 'branding', 'banners', 'preferences', ...Object.keys(STATIC_CMS_PAGES) as StaticCmsKey[]] as const;
+export const CMS_KEYS = ['home', 'navigation', 'footer', 'branding', 'social-media', 'banners', 'preferences', ...Object.keys(STATIC_CMS_PAGES) as StaticCmsKey[]] as const;
 export const cmsKeySchema = z.enum(CMS_KEYS);
 export type CmsKey = z.output<typeof cmsKeySchema>;
 export const cmsDraftSchema = z.object({ version: z.number().int().nonnegative(), draft: z.unknown() }).strict();
@@ -149,5 +180,5 @@ export interface CmsOverview {
   missingSeo: number;
   brokenMedia: number;
   site?: { awaitingReview: number; activeBanners: number; homepageSections: number; edited: { key: CmsKey; at: string }[];
-    bannerPerformance: { id: string; title: string; impressions: number; clicks: number }[]; brokenInternal: string[] };
+    bannerPerformance: { id: string; title: string; impressions: number; clicks: number; landings?: number; referrals?: number }[]; brokenInternal: string[] };
 }

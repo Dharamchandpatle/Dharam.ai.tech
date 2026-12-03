@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { updateProfileSchema, type AuthAccountDTO } from '@jobsetu/shared';
-import { useMutation } from '@tanstack/react-query';
+import { apiRequest } from '@/services/api-client';
+import type { NotificationDTO } from '@jobsetu/shared';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import { ClockIcon, LogOutIcon, ShieldCheckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -59,6 +61,20 @@ function ProfileForm({ account }: { account: AuthAccountDTO }) {
   );
 }
 
+function AccountInbox({ accountId }: { accountId: string }) {
+  const [page, setPage] = useState(1);
+  const inbox = useQuery({ queryKey: ['account-inbox',accountId,page], queryFn: () => apiRequest<NotificationDTO[]>('/api/v1/notifications/inbox', { query: { page, limit: 10 } }), refetchInterval: 60000 });
+  const read = useMutation({ mutationFn: (id: string) => apiRequest('/api/v1/notifications/inbox/' + id + '/read', { method: 'POST' }), onSuccess: () => inbox.refetch() });
+  return <section className="space-y-3 border-t pt-4"><h2 className="font-semibold">Account notifications</h2>
+    {inbox.isPending && <p role="status">Loading notifications…</p>}
+    {(inbox.isError || read.isError) && <p role="alert">Unable to load or update notifications.</p>}
+    {inbox.data?.data.length === 0 && <p>No account notifications.</p>}
+    <ul className="space-y-3">{inbox.data?.data.map(item => <li key={item.id}><strong>{item.title}</strong><p>{item.message}</p>
+      {!item.readAt && <Button variant="outline" size="sm" disabled={read.isPending} onClick={() => read.mutate(item.id)}>Mark read</Button>}</li>)}</ul>
+    <div className="flex gap-2">{page > 1 && <Button size="sm" variant="outline" onClick={() => setPage(page-1)}>Previous</Button>}
+      {inbox.data?.data.length === 10 && <Button size="sm" variant="outline" onClick={() => setPage(page+1)}>Next</Button>}</div>
+  </section>;
+}
 export default function AccountPage() {
   useDocumentTitle('My account');
   const { account, signOut, setAccount } = useAuth();
@@ -142,6 +158,7 @@ export default function AccountPage() {
             shared computer.
           </p>
           <SessionsList />
+          <AccountInbox accountId={account.id} />
           {logoutAll.isError && <FormAlert message={logoutAll.error.message} />}
           <Button variant="outline" disabled={logoutAll.isPending} onClick={() => logoutAll.mutate()}>
             {logoutAll.isPending ? 'Signing out…' : 'Sign out of all devices'}

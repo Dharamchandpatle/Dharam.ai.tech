@@ -1,7 +1,9 @@
 import { SITEMAP_CHUNK_SIZE, type SitemapKind } from '@jobsetu/shared';
+import { SeoPage } from '../../models/seo-page.model';
+import { slugify } from '../../utils/strings';
 import type { Types } from 'mongoose';
 import { env } from '../../config/env';
-import { Article, Category, Company, Job, Location, Skill } from '../../models';
+import { CmsEntry, Article, Category, Company, Job, Location, Skill } from '../../models';
 import { liveJobFilter, originOf, xmlEscape } from './shared';
 import { seoSettings } from './settings';
 
@@ -31,12 +33,10 @@ export const STATIC_PATHS = [
   '/faq',
   '/contact',
   '/advertise',
-  '/privacy-policy',
-  '/terms-of-service',
-  '/disclaimer',
+
 ];
 
-export const SITEMAP_KIND_ORDER: SitemapKind[] = ['static', 'jobs', 'companies', 'categories', 'locations', 'skills', 'articles', 'landings'];
+export const SITEMAP_KIND_ORDER: SitemapKind[] = ['static', 'jobs', 'companies', 'categories', 'locations', 'skills', 'articles', 'landings', 'states', 'job-types', 'batches'];
 
 /** Landing kinds that appear in the sitemap for each city. Category combinations are linked, not enumerated. */
 const LANDING_KINDS = ['fresher', 'internship', 'remote'] as const;
@@ -62,8 +62,11 @@ type Ref = { _id: Types.ObjectId; slug: string; updatedAt: Date };
  */
 async function entriesFor(kind: SitemapKind, now: Date, minJobs: number): Promise<SitemapEntry[]> {
   switch (kind) {
-    case 'static':
-      return STATIC_PATHS.map((path) => ({ path, lastmod: null }));
+    case 'static': {
+      const pages = await CmsEntry.find({ key: { $in: ['privacy-policy','terms-of-service','disclaimer','editorial-policy','cookie-policy','employer-information'] },
+        live: { $ne: null } }).select('key publishedAt').lean();
+      return [...STATIC_PATHS.map(path => ({ path, lastmod: null })), ...pages.map(p => ({ path: '/' + p.key, lastmod: p.publishedAt ?? null }))];
+    }
 
     case 'jobs': {
       const rows = await Job.find(liveJobFilter(now)).select('slug updatedAt').sort({ _id: 1 }).lean<{ slug: string; updatedAt: Date }[]>();
@@ -109,6 +112,24 @@ async function entriesFor(kind: SitemapKind, now: Date, minJobs: number): Promis
       return rows.map((a) => ({ path: `/articles/${a.slug}`, lastmod: a.updatedAt }));
     }
 
+    case 'states': {
+      const states = await Job.aggregate<{ _id: string; n: number }>([
+        { $match: liveJobFilter(now) }, { $lookup: { from: Location.collection.name, localField: 'locations', foreignField: '_id', as: 'cities' } },
+        { $unwind: '$cities' }, { $match: { 'cities.state': { $type: 'string', $ne: '' } } },
+        { $group: { _id: { job: '$_id', state: '$cities.state' } } }, { $group: { _id: '$_id.state', n: { $sum: 1 } } },
+        { $match: { n: { $gte: minJobs } } }, { $sort: { _id: 1 } },
+      ]);
+      return states.map(row => ({ path: '/jobs/state/' + slugify(row._id), lastmod: null }));
+    }
+    case 'job-types':
+    case 'batches': {
+      const field = kind === 'batches' ? 'batches' : 'jobType';
+      const counts = await Job.aggregate<{ _id: string | number; n: number }>([
+        { $match: liveJobFilter(now) }, { $unwind: '$' + field }, { $group: { _id: '$' + field, n: { $sum: 1 } } },
+        { $match: { n: { $gte: minJobs } } }, { $sort: { _id: 1 } },
+      ]);
+      return counts.map(row => ({ path: '/jobs/' + (kind === 'batches' ? 'batch/' : 'type/') + String(row._id).replaceAll('_', '-'), lastmod: null }));
+    }
     case 'landings': {
       const rows = await Job.aggregate<{ _id: Types.ObjectId; fresher: number; internship: number; remote: number }>([
         { $match: liveJobFilter(now) },
@@ -154,10 +175,13 @@ export async function sitemapEntries(kind: SitemapKind, now = new Date()): Promi
   const settings = await seoSettings();
   if (!settings.indexingEnabled) return [];
   const hit = cache.get(kind);
-  if (hit && now.getTime() - hit.at < CACHE_MS) return hit.entries;
-  const entries = await entriesFor(kind, now, settings.landingMinJobs);
-  cache.set(kind, { at: now.getTime(), entries });
-  return entries;
+  const fresh = hit && now.getTime() - hit.at < CACHE_MS;
+  const entries = fresh ? hit.entries : await entriesFor(kind, now, settings.landingMinJobs);
+  if (!fresh) cache.set(kind, { at: now.getTime(), entries });
+  const overrides = await SeoPage.find({ $or: [{ noindex: true }, { canonical: { $type: 'string' } }] }).select('canonical noindex').lean();
+  const origin = originOf(env.WEB_APP_URL);
+  const excluded = new Set(overrides.filter(row => row.noindex || row.canonical !== origin + row._id).map(row => row._id));
+  return entries.filter(entry => !excluded.has(entry.path));
 }
 
 export interface SitemapStatusRow {
@@ -168,12 +192,10 @@ export interface SitemapStatusRow {
 
 /** URLs and sitemap files per kind, as the search engines will receive them. Used by the admin overview. */
 export async function sitemapStatus(now = new Date()): Promise<SitemapStatusRow[]> {
-  const rows: SitemapStatusRow[] = [];
-  for (const kind of SITEMAP_KIND_ORDER) {
+  return Promise.all(SITEMAP_KIND_ORDER.map(async kind => {
     const urls = (await sitemapEntries(kind, now)).length;
-    rows.push({ kind, urls, files: Math.ceil(urls / SITEMAP_CHUNK_SIZE) });
-  }
-  return rows;
+    return { kind, urls, files: Math.ceil(urls / SITEMAP_CHUNK_SIZE) };
+  }));
 }
 
 /** One sitemap file's worth of entries. Page numbers start at 1. */

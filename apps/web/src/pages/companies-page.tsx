@@ -43,12 +43,12 @@ export default function CompaniesPage() {
     <>
       <PageHeader
         title="Companies hiring in India"
-        description="Find employers, check whether JobSetu has verified them, and see the roles and pay they have published."
+        description="Find employers, check whether DharamAiTech has verified them, and see the roles and pay they have published."
         breadcrumbs={[{ label: 'Companies' }]}
       />
 
       <PageContainer className="py-8">
-        <div className="grid gap-8 lg:grid-cols-[17rem_1fr]">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <aside className="hidden lg:block" aria-label="Company filters">
             <div className="sticky top-24 max-h-[calc(100svh-7rem)] overflow-y-auto pb-6 pr-2">
               <CompanyFilters facets={query.data?.facets} />
@@ -88,7 +88,7 @@ export default function CompaniesPage() {
               {query.isError ? (
                 <ErrorState error={query.error} onRetry={() => query.refetch()} />
               ) : query.isPending ? (
-                <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading companies">
+                <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading companies">
                   {Array.from({ length: 6 }, (_, i) => (
                     <li key={i}>
                       <Skeleton className="h-36 rounded-xl" />
@@ -108,7 +108,7 @@ export default function CompaniesPage() {
                   }
                 />
               ) : (
-                <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Companies">
+                <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Companies">
                   {query.data.items.map((c, i) => (
                     <li key={c.id}>
                       <CompanyCard company={c} index={i} />

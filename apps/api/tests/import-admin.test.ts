@@ -5,6 +5,7 @@ import { createApp } from '../src/app';
 import { seedDatabase } from '../src/db/seed';
 import { syncRbac } from '../src/db/rbac';
 import { Admin, Category, Company, ImportRun, Job, JobSource, Location, Permission, Role, Skill, StagedJob } from '../src/models';
+import { runWhenDue } from '../src/jobs/task-lease';
 import { hashPassword } from '../src/utils/password';
 import { cookieHeader, cookies, PASSWORD } from './helpers';
 
@@ -39,6 +40,8 @@ beforeAll(async () => {
   // A role that can read the review queue but cannot approve from it.
   const readOnly = await Role.create({ name: 'Import Reader', slug: 'import-reader', description: 'Reads imports only.', permissions: [(await Permission.findOne({ key: 'import:read' }).lean<{ _id: Types.ObjectId }>())!._id] });
   cookieFor.reader = await staff('import-reader', 'import-reader@importer.example', readOnly._id);
+  const reviewer = await Role.create({ name: 'Import Reviewer', slug: 'import-reviewer', permissions: [(await Permission.findOne({ key: 'import:approve' }).orFail())._id] });
+  cookieFor.reviewer = await staff('import-reviewer', 'reviewer@example.test', reviewer._id);
   const co = await Company.create({ name: 'Admin Entry Co', slug: 'admin-entry-co', type: 'private', website: 'https://admin-entry.example' });
   companyId = String(co._id);
   categoryId = String((await Category.findOne({ isDeleted: false }).select('_id').lean<{ _id: Types.ObjectId }>())!._id);
@@ -185,6 +188,31 @@ describe('uploads: preview, mapping validation and the template', () => {
   it('a mapping that names a column the file does not have is refused before anything is read', async () => {
     const res = await as('admin').post('/import/upload/preview', { csv: 'id,title\nA,Role', fieldMap: { sourceIdentifier: 'id', title: 'title', companyName: 'missing_column' }, sourceName: 'Bad map' }).expect(400);
     expect(res.body.error.message).toMatch(/missing_column/);
+  });
+
+  it('corrects an invalid row and publishes it only once under concurrent approval', async () => {
+    const csv = 'id,title,company,description,apply\nR-1,Corrected test role,Admin Entry Co,' + GOOD_DESC + ',';
+    const fieldMap = { sourceIdentifier: 'id', title: 'title', companyName: 'company', description: 'description', applyUrl: 'apply' };
+    await as('admin').post('/import/upload/commit', { csv, fieldMap, sourceName: 'Corrected feed' }).expect(201);
+    const row = await StagedJob.findOne({ sourceIdentifier: 'R-1', status: 'invalid' }).lean().orFail();
+    const api = '/import/staged/' + row._id;
+    await as('reader').post(api + '/retry', { fields: {} }).expect(403);
+    const fields = { ...row.retryFields, jobType: 'Full time', workMode: 'Onsite', experienceLevel: 'Fresher', applyUrl: 'https://admin-entry.example/roles/corrected' };
+    const fixed = await as('admin').post(api + '/retry', { fields }).expect(200);
+    expect(fixed.body.data.status).toBe('needs_review');
+    await as('reviewer').post(api + '/approve', { duplicateDecision: 'skip' }).expect(403);
+    const results = await Promise.all([as('super').post(api + '/approve'), as('super').post(api + '/approve')]);
+    expect(results.map(r => r.status).sort()).toEqual([200,409]);
+    expect(await Job.countDocuments({ 'attribution.sourceIdentifier': 'R-1' })).toBe(1);
+  });
+
+  it('admits one worker per scheduled slot and lets an idle task run manually', async () => {
+    let calls = 0;
+    const run = async () => ++calls;
+    const task = 'Test manual and scheduled leases';
+    const results = await Promise.all(Array.from({ length: 5 }, () => runWhenDue(task, 60_000, run)));
+    expect(results.filter(r => r.acquired)).toHaveLength(1);
+    expect(await runWhenDue(task, 60_000, run, true)).toEqual({ acquired: true, result: 2 });
   });
 
   it('a commit stages the rows and records an upload run', async () => {

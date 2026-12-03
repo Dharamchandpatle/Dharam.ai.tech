@@ -270,9 +270,11 @@ export const authService = {
 
     if (!account) {
       await verifyPassword(password, getDummyHash());
+      if (kind === 'Admin') await recordAudit({ actor: { kind: 'Admin' }, action: 'auth.login_failed', resource: { type: 'Admin' }, result: 'failure', reason: 'unknown_account', context: ctx });
       throw ApiError.unauthorized('Incorrect email or password');
     }
     if (account.lockedUntil && account.lockedUntil.getTime() > Date.now()) {
+      if (kind === 'Admin') await recordAudit({ actor: { kind: 'Admin', id: account._id }, action: 'auth.login_failed', resource: { type: 'Admin', id: account._id }, result: 'failure', reason: 'locked', context: ctx });
       const minutes = Math.ceil((account.lockedUntil.getTime() - Date.now()) / 60_000);
       throw new ApiError(429, ERROR_CODES.RATE_LIMITED, `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`);
     }
@@ -292,15 +294,23 @@ export const authService = {
           : { $set: { failedLoginAttempts: attempts } },
       );
       if (lock) logger.warn({ kind, accountId: account._id.toString() }, 'Account temporarily locked after failed logins');
+      if (kind === 'Admin') await recordAudit({ actor: { kind: 'Admin', id: account._id }, action: 'auth.login_failed', resource: { type: 'Admin', id: account._id }, result: 'failure', reason: 'incorrect_password', context: ctx });
       throw ApiError.unauthorized('Incorrect email or password');
     }
 
-    assertCanSignIn(kind, account);
+    try {
+      assertCanSignIn(kind, account);
+    } catch (err) {
+      if (kind === 'Admin') await recordAudit({ actor: { kind: 'Admin', id: account._id }, action: 'auth.login_failed', resource: { type: 'Admin', id: account._id }, result: 'failure', reason: 'account_ineligible', context: ctx });
+      throw err;
+    }
     const authAccount = await toAccountDTO(kind, account);
     await MODELS[kind].updateOne(
       { _id: account._id },
       { $set: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() } },
     );
+    await afterSignIn(kind, account, 'login', ctx);
+    const tokens = await issueSession(kind, account, ctx);
     if (kind === 'Admin') {
       await recordAudit({
         actor: { kind, id: account._id, email: account.email },
@@ -309,8 +319,6 @@ export const authService = {
         context: ctx,
       });
     }
-    await afterSignIn(kind, account, 'login', ctx);
-    const tokens = await issueSession(kind, account, ctx);
     return { account: authAccount, tokens };
   },
 
@@ -335,7 +343,7 @@ export const authService = {
         event = 'google_linked';
       } else {
         if (!env.ALLOW_USER_REGISTRATION) throw ApiError.forbidden('Job seeker registration is paused.');
-        const name = profile.name && profile.name.trim().length >= 2 ? profile.name.trim().slice(0, 80) : 'JobSetu member';
+        const name = profile.name && profile.name.trim().length >= 2 ? profile.name.trim().slice(0, 80) : 'DharamAiTech member';
         user = await MODELS.User.create({ name, email, googleId: profile.sub, emailVerifiedAt: new Date(), status: 'active' });
         event = 'register';
       }
@@ -496,13 +504,14 @@ export const authService = {
       .exec();
     if (!account) throw ApiError.badRequest('This reset link is invalid or has expired. Request a new one.');
 
-    account.passwordHash = await hashPassword(password);
-    account.passwordReset = null;
-    account.failedLoginAttempts = 0;
-    account.lockedUntil = null;
-    // Receiving the reset email proves ownership of the address.
-    account.emailVerifiedAt ??= new Date();
-    await account.save();
+    const passwordHash = await hashPassword(password);
+    const changed = await MODELS[kind].updateOne(
+      { _id: account._id, status: account.status, 'passwordReset.tokenHash': hashToken(token), 'passwordReset.expiresAt': { $gt: new Date() } },
+      { $set: { passwordHash, passwordReset: null, failedLoginAttempts: 0, lockedUntil: null,
+        emailVerifiedAt: account.emailVerifiedAt ?? new Date(), ...(kind === 'Admin' && account.status === 'pending' ? { status: 'active' } : {}) },
+        ...(kind === 'Employer' ? {} : { $inc: { credentialVersion: 1 } }) },
+    );
+    if (!changed.modifiedCount) throw ApiError.badRequest('This reset link is invalid or has expired. Request a new one.');
     await revokeAllSessions(kind, account._id, 'password_changed');
     await securityEvent(kind, account, 'password_reset', 'Your password was reset', ctx);
     await recordAudit({

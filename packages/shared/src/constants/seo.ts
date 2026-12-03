@@ -1,7 +1,7 @@
 /** Shared SEO vocabulary. The API builds sitemaps and robots rules from these; the web app reads the same names. */
 
 /** Sitemap files. "landings" lists only SEO landing pages that have enough matching jobs to be indexed. */
-export const SITEMAP_KINDS = ['static', 'jobs', 'companies', 'categories', 'locations', 'skills', 'articles', 'landings'] as const;
+export const SITEMAP_KINDS = ['static', 'jobs', 'companies', 'categories', 'locations', 'skills', 'articles', 'landings', 'states', 'job-types', 'batches'] as const;
 export type SitemapKind = (typeof SITEMAP_KINDS)[number];
 
 /** Search engines accept at most 50,000 URLs per sitemap file. */

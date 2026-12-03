@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { LANDING_KINDS, SITEMAP_KINDS, SLUG_REDIRECT_TYPES } from '../constants/seo';
+import { cmsHttps } from './cms';
+import { mediaLinkSchema } from './platform-operations';
 import { paginationQuerySchema } from './common';
+
+export const seoPathSchema = z.string().trim().max(500).regex(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/, 'Enter a public page path starting with /.');
+export const seoPageSchema = z.object({
+  path: seoPathSchema, title: z.string().trim().max(70).default(''), description: z.string().trim().max(170).default(''),
+  socialTitle: z.string().trim().max(100).default(''), socialDescription: z.string().trim().max(200).default(''),
+  image: mediaLinkSchema.nullable().default(null), canonical: cmsHttps.nullable().default(null), noindex: z.boolean().default(false),
+});
+export type SeoPageInput = z.output<typeof seoPageSchema>;
 
 const slug = z.string().trim().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a lowercase slug');
 

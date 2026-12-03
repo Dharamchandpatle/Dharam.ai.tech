@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SLUG_REDIRECT_TYPES, seoRedirectCreateSchema, type SlugRedirectType } from '@jobsetu/shared';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { SeoPageSettings } from '@/components/admin/seo-page-settings';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -79,7 +80,7 @@ export function RedirectsPage() {
 
 /**
  * Search readiness, from live database counts. Nothing here claims Google has indexed a page: these figures describe
- * what JobSetu publishes (sitemaps, robots and meta tags), not what a search engine has done with it.
+ * what DharamAiTech publishes (sitemaps, robots and meta tags), not what a search engine has done with it.
  */
 export function AdminSeoPage() {
   const [params] = useSearchParams();
@@ -96,11 +97,15 @@ export function AdminSeoPage() {
     return <p className="text-sm text-destructive" role="alert">{message}</p>;
   }
   const d = overview.data;
+  const listingMetadata = d.listingMetadata ?? { missingDescription: 0, missingDescriptionSample: [], duplicateTitleGroups: [] };
   const warnings: string[] = [];
   if (!d.indexing.enabled) warnings.push('Indexing is switched off: every page tells search engines not to index it and the sitemaps are empty.');
   if (d.articleMetadata.duplicateTitleGroups.length) warnings.push(`${d.articleMetadata.duplicateTitleGroups.length} title(s) are shared by more than one published article.`);
   if (d.articleMetadata.missingDescription) warnings.push(`${d.articleMetadata.missingDescription} published article(s) have no meta description or summary.`);
+  if (listingMetadata.missingDescription) warnings.push(`${listingMetadata.missingDescription} company profile(s) with live jobs have no description.`);
+  if (listingMetadata.duplicateTitleGroups.length) warnings.push(`${listingMetadata.duplicateTitleGroups.length} job title(s) are shared by multiple live listings.`);
   if (d.brokenApplyLinks.count) warnings.push(`${d.brokenApplyLinks.count} live listing(s) have a broken application link.`);
+  if (d.brokenInternalLinks?.count) warnings.push(`${d.brokenInternalLinks.count} internal CMS destination(s) are unavailable.`);
 
   return (
     <>
@@ -110,6 +115,11 @@ export function AdminSeoPage() {
         actions={<Link to="/admin/articles" className="text-sm text-primary hover:underline">Manage articles</Link>}
       />
 
+      <nav aria-label="SEO management" className="mb-5 flex flex-wrap gap-4 text-sm text-primary">
+        <Link to="/admin/content/edit/branding">Global metadata, verification and robots.txt</Link>
+        <Link to="/admin/settings?group=seo">Indexing controls</Link>
+        <Link to="/admin/seo/redirects">URL redirects</Link>
+      </nav>
       {warnings.length > 0 && (
         <Card className="mb-6 border-destructive/40">
           <CardContent className="space-y-1 p-4 text-sm">
@@ -155,10 +165,11 @@ export function AdminSeoPage() {
         </Card>
       </section>
 
+      <SeoPageSettings />
       <section aria-labelledby="metadata-heading" className="mt-8 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle id="metadata-heading"><span id="seo-metadata" className="scroll-mt-20">Missing descriptions</span></CardTitle>
+            <CardTitle id="metadata-heading">Missing descriptions</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p>{d.articleMetadata.missingDescription} published article(s) without a meta description or summary.</p>
@@ -189,6 +200,25 @@ export function AdminSeoPage() {
         </Card>
 
         <Card>
+          <CardHeader><CardTitle>Company descriptions</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>{listingMetadata.missingDescription} company profile(s) with live jobs have no description.</p>
+            {listingMetadata.missingDescriptionSample.map(company => <p key={company.slug}><Link to={`/admin/companies?q=${encodeURIComponent(company.slug)}`} className="text-primary hover:underline">{company.name}</Link></p>)}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Duplicate job titles</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {listingMetadata.duplicateTitleGroups.length === 0 && <p>No live job page titles are duplicated.</p>}
+            {listingMetadata.duplicateTitleGroups.map(group => <div key={group.title}>
+              <p>{group.title} <Badge variant="secondary">{group.count} jobs</Badge></p>
+              <p className="text-xs text-muted-foreground">{group.slugs.map(slug => `/jobs/${slug}`).join(' · ')}</p>
+            </div>)}
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader>
             <CardTitle><span id="seo-links" className="scroll-mt-20">Broken application links</span></CardTitle>
           </CardHeader>
@@ -202,6 +232,14 @@ export function AdminSeoPage() {
                 </li>
               ))}
             </ul>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Unavailable CMS destinations</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>{d.brokenInternalLinks?.count ?? 0} published navigation, footer or banner link(s) lead to an unpublished managed page.</p>
+            {(d.brokenInternalLinks?.sample ?? []).map(path => <p key={path}>{path}</p>)}
           </CardContent>
         </Card>
       </section>

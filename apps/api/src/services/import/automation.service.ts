@@ -1,3 +1,4 @@
+import { publicFetch } from '../../utils/public-fetch';
 import type { Types } from 'mongoose';
 import { logger } from '../../config/logger';
 import { Job } from '../../models';
@@ -66,7 +67,7 @@ export interface LinkDeps {
 }
 
 /** A HEAD request with a timeout. It identifies the importer, does not send cookies, and does not follow to other hosts. */
-export async function defaultCheckLink(url: string, fetchImpl: typeof fetch = fetch, resolve?: Resolver): Promise<LinkCheckResult> {
+export async function defaultCheckLink(url: string, fetchImpl: typeof fetch = publicFetch, resolve?: Resolver): Promise<LinkCheckResult> {
   // Redirects are followed by hand so that every hop is checked. An employer-supplied link must not be able to send the
   // server to a private or internal address.
   let current = url;

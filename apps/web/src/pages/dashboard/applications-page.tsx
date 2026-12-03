@@ -172,7 +172,7 @@ export default function ApplicationsPage() {
         ) : (
           <EmptyState
             title="Track your first application"
-            description="Add jobs you’ve applied to — on JobSetu or anywhere else — and update the status as you hear back."
+            description="Add jobs you’ve applied to — on DharamAiTech or anywhere else — and update the status as you hear back."
             action={<Button onClick={() => setEditing('new')}><PlusIcon /> Add application</Button>}
           />
         )

@@ -97,6 +97,7 @@ export default function CompanyDetailPage() {
   return (
     <article className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6">
       <Breadcrumbs className="mb-6" items={[{ label: 'Companies', to: ROUTES.companies }, { label: c.name }]} />
+      <Link className="mb-4 inline-block text-sm underline" to={'/report-job?type=companies&job=' + c.slug}>Report this company</Link>
       {cover && <img className="mb-6 aspect-[4/1] w-full rounded-xl border border-border object-cover" src={cover} alt="" decoding="async" />}
 
       <header className="flex flex-col gap-5 border-b border-border pb-8 sm:flex-row sm:items-start">
@@ -106,10 +107,10 @@ export default function CompanyDetailPage() {
             {c.name}
             {c.isVerified ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-sm font-medium text-primary">
-                <BadgeCheckIcon className="size-4" aria-hidden /> Verified by JobSetu
+                <BadgeCheckIcon className="size-4" aria-hidden /> Verified by DharamAiTech
               </span>
             ) : (
-              <span className="rounded-full border px-2.5 py-0.5 text-sm font-normal text-muted-foreground">Not verified by JobSetu yet</span>
+              <span className="rounded-full border px-2.5 py-0.5 text-sm font-normal text-muted-foreground">Not verified by DharamAiTech yet</span>
             )}
           </h1>
           <div className="flex flex-wrap gap-1.5">
@@ -148,7 +149,7 @@ export default function CompanyDetailPage() {
         <h2 id="hiring-heading" className="text-lg font-semibold tracking-tight">
           Hiring now
         </h2>
-        <p className="text-sm text-muted-foreground">Every figure below is counted from this company’s open listings on JobSetu.</p>
+        <p className="text-sm text-muted-foreground">Every figure below is counted from this company’s open listings on DharamAiTech.</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Open roles" value={formatCount(s.openJobs)} />
           <Stat label="Added this week" value={formatCount(s.newThisWeek)} />

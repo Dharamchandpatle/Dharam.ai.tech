@@ -4,6 +4,7 @@ import { logger } from './logger';
 
 type MemoryServer = { getUri(dbName?: string): string; stop(): Promise<boolean> };
 let memoryServer: MemoryServer | null = null;
+let connectedMode: 'in-memory' | 'persistent' | null = null;
 
 mongoose.set('strictQuery', true);
 mongoose.set('autoIndex', env.MONGODB_AUTO_INDEX);
@@ -15,8 +16,8 @@ mongoose.connection.on('error', (err: Error) => logger.error({ errorType: err.na
 async function resolveUri(): Promise<{ uri: string; inMemory: boolean }> {
   if (env.MONGODB_IN_MEMORY) {
     // Dev-only dependency, loaded lazily so production bundles never require it.
-    const { MongoMemoryServer } = await import('mongodb-memory-server');
-    memoryServer = await MongoMemoryServer.create();
+    const { MongoMemoryReplSet } = await import('mongodb-memory-server');
+    memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     return { uri: memoryServer.getUri('jobsetu'), inMemory: true };
   }
   if (!env.MONGODB_URI) {
@@ -34,12 +35,14 @@ export async function connectDatabase(): Promise<{ inMemory: boolean; databaseNa
     maxPoolSize: 20,
     appName: env.SERVICE_NAME,
   });
+  connectedMode = inMemory ? 'in-memory' : 'persistent';
   if (inMemory) logger.warn('Using in-memory MongoDB — data is discarded on restart');
   return { inMemory, databaseName: mongoose.connection.name };
 }
 
 export async function disconnectDatabase(): Promise<void> {
   await mongoose.disconnect();
+  connectedMode = null;
   if (memoryServer) {
     await memoryServer.stop();
     memoryServer = null;
@@ -49,6 +52,8 @@ export async function disconnectDatabase(): Promise<void> {
 export function isDatabaseConnected(): boolean {
   return mongoose.connection.readyState === mongoose.ConnectionStates.connected;
 }
+
+export const getDatabaseMode = () => connectedMode ?? 'externally-managed';
 
 /** Round-trip ping used by the readiness probe. */
 export async function pingDatabase(): Promise<number> {

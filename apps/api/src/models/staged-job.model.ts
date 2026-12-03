@@ -15,6 +15,8 @@ const stagedJobSchema = new Schema(
     run: { type: Schema.Types.ObjectId, ref: 'ImportRun', default: null },
     sourceIdentifier: { type: String, required: true, trim: true, maxlength: 200 },
     /** Normalised values the review screen shows and approval uses. */
+    retryFields: { type: Schema.Types.Mixed },
+    retryDefaults: { type: Schema.Types.Mixed },
     fields: { type: Schema.Types.Mixed, default: () => ({}) },
     /** Checks that failed. Invalid records cannot be approved. */
     issues: {

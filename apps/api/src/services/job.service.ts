@@ -8,7 +8,7 @@ import type {
   RelatedJobsDTO,
 } from '@jobsetu/shared';
 import { logger } from '../config/logger';
-import { Report } from '../models';
+import { Article, Company, Report } from '../models';
 import { jobRepository, detailJobFilter, publicJobFilter, type JobFilter, type JobSortSpec } from '../repositories/job.repository';
 import { jobEventRepository } from '../repositories/job-event.repository';
 import { Types } from 'mongoose';
@@ -83,16 +83,16 @@ export const jobService = {
    * Full listing by its unique slug. Expired and closed listings stay reachable, with their status, so a link
    * shared last month explains why the job is gone instead of showing a generic 404.
    */
-  async getBySlug(slug: string, viewerUserId?: string, source: JobEventSource = 'direct'): Promise<JobDetailDTO> {
+  async getBySlug(slug: string, viewerUserId?: string, source: JobEventSource = 'direct', countView = true): Promise<JobDetailDTO> {
     const doc = (await jobRepository.findOneDetailed(detailJobFilter(slug))) as unknown as PopulatedJob | null;
     if (!doc) throw ApiError.notFound('Job');
 
     const companyOpenJobs = await jobRepository.count({ ...publicJobFilter(), company: doc.company._id });
 
-    jobRepository
+    if (countView) jobRepository
       .incrementStat(doc._id as never, 'views')
       .catch((err: unknown) => logger.warn({ err, slug }, 'Failed to record job view'));
-    jobEventRepository
+    if (countView) jobEventRepository
       .record(doc._id as never, 'view', source)
       .catch((err: unknown) => logger.warn({ err, slug }, 'Failed to record job view event'));
     if (viewerUserId) {
@@ -106,7 +106,7 @@ export const jobService = {
 
   /** Records an apply click and returns where to send the candidate. */
   /**
-   * Records that the candidate left for the employer's site. It does not record an application: JobSetu cannot see
+   * Records that the candidate left for the employer's site. It does not record an application: DharamAiTech cannot see
    * whether the employer's own form was submitted.
    */
   async registerApplyClick(slug: string, source: JobEventSource = 'direct') {
@@ -131,11 +131,11 @@ export const jobService = {
    * Files a report against a listing that anyone can see, including expired and closed ones, since those are the
    * listings people most often need to flag. The report goes to the moderation queue. It does not hide the listing.
    */
-  async report(slug: string, input: JobReportInput, viewerUserId?: string): Promise<void> {
-    const job = await jobRepository.findOneForApply(detailJobFilter(slug));
-    if (!job) throw ApiError.notFound('Job');
+  async report(slug: string, input: JobReportInput, viewerUserId?: string, targetType: 'Job' | 'Company' | 'Article' = 'Job'): Promise<void> {
+    const job = targetType === 'Company' ? await Company.exists({ slug }) : targetType === 'Article' ? await Article.exists({ slug, status: 'published', publishedAt: { $lte: new Date() } }) : await jobRepository.findOneForApply(detailJobFilter(slug));
+    if (!job) throw ApiError.notFound(targetType);
     await Report.create({
-      targetType: 'Job',
+      targetType,
       target: job._id,
       reason: input.reason,
       details: input.details || null,

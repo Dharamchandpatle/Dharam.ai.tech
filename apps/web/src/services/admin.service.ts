@@ -67,6 +67,8 @@ export interface Submission {
 }
 
 export interface Report {
+  assigneeName: string | null;
+  history: { at: string; action: string; status: string; note: string | null }[];
   id: string;
   targetType: 'Job' | 'Company' | 'Article';
   target: { id: string; title: string | null; slug: string | null; status: string | null } | null;
@@ -110,12 +112,15 @@ export interface RoleRow {
 
 export interface AuditRow {
   id: string;
-  actor: { kind: string; id: string | null; email: string | null };
+  actor: { kind: string; id: string | null; email: string | null; role: string | null };
   action: string;
+  result: 'success' | 'failure';
+  reason: string | null;
   resource: { type: string; id: string | null };
   changes: { before?: unknown; after?: unknown } | null;
   metadata: Record<string, unknown> | null;
   ip: string | null;
+  requestId: string | null;
   createdAt: string;
 }
 
@@ -223,7 +228,10 @@ export const adminService = {
     send<Submission>('POST', `/api/v1/admin/submissions/${enc(id)}/decision`, body),
 
   reports: (q: Q) => get<Report[], PaginatedMeta>('/api/v1/admin/reports', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),
-  triageReport: (id: string, body: { status: Report['status']; resolutionNote?: string; closeListing?: boolean }) =>
+  reportSummary: () => get<Record<string, number>>('/api/v1/admin/reports/summary').then(r => r.data),
+  reportModerators: () => get<{ id: string; name: string }[]>('/api/v1/admin/reports/moderators').then(r => r.data),
+  revokeStaffSessions: (id: string) => send('POST', `/api/v1/admin/staff/${enc(id)}/revoke-sessions`, {}),
+  triageReport: (id: string, body: { status: Report['status']; resolutionNote?: string; closeListing?: boolean; archiveArticle?: boolean; internalNote?: string; assignee?: string; correction?: string }) =>
     send<Report>('PATCH', `/api/v1/admin/reports/${enc(id)}`, body),
 
   users: (q: Q) => get<AdminUser[], PaginatedMeta>('/api/v1/admin/users', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),

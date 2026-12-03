@@ -95,8 +95,8 @@ export type JobAdminAction = (typeof JOB_ADMIN_ACTIONS)[number];
 
 export const JOB_TRANSITIONS: Record<JobAdminAction, { from: JobStatus[]; to?: JobStatus; permission: string }> = {
   submit_for_review: { from: ['draft', 'rejected'], to: 'pending_review', permission: 'job:update' },
-  approve: { from: ['pending_review'], to: 'approved', permission: 'job:publish' },
-  reject: { from: ['pending_review'], to: 'rejected', permission: 'job:publish' },
+  approve: { from: ['pending_review'], to: 'approved', permission: 'job:approve' },
+  reject: { from: ['pending_review'], to: 'rejected', permission: 'job:reject' },
   schedule: { from: ['draft', 'approved'], permission: 'job:publish' },
   cancel_schedule: { from: ['draft', 'approved'], permission: 'job:publish' },
   publish: { from: ['draft', 'pending_review', 'approved', 'expired', 'closed'], to: 'published', permission: 'job:publish' },
@@ -172,7 +172,8 @@ export const adminReportTriageSchema = z
     status: z.enum(REPORT_STATUSES),
     resolutionNote: z.string().trim().max(2000).nullable().optional(),
     /** Closes the reported listing as part of resolving the report. Only meaningful for Job reports. */
-    closeListing: z.boolean().optional(),
+    closeListing: z.boolean().optional(), archiveArticle: z.boolean().optional(), assignee: objectIdSchema.optional(),
+    internalNote: z.string().trim().min(1).max(1000).optional(), correction: z.string().trim().min(5).max(800).optional(),
   })
   .refine((v) => v.status === 'open' || v.status === 'investigating' || Boolean(v.resolutionNote?.trim()), {
     message: 'A resolution note is required to resolve or dismiss a report',
@@ -247,7 +248,10 @@ export const adminAuditQuerySchema = paginationQuerySchema.extend({
   resourceType: z.string().trim().max(40).optional(),
   resourceId: objectIdSchema.optional(),
   actorId: objectIdSchema.optional(),
-});
+  result: z.enum(['success', 'failure']).optional(),
+  from: z.coerce.date().optional(),
+  to: z.preprocess((value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59.999Z` : value, z.coerce.date()).optional(),
+}).refine((value) => !value.from || !value.to || value.from <= value.to, { path: ['to'], message: 'End date must be after start date' });
 export type AdminAuditQuery = z.output<typeof adminAuditQuerySchema>;
 export type AdminSubmissionListQuery = z.output<typeof adminSubmissionListQuerySchema>;
 export type AdminSubmissionDecisionOutput = z.output<typeof adminSubmissionDecisionSchema>;

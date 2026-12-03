@@ -112,6 +112,7 @@ const StateJobsPage = page(collections, 'StateJobsPage');
 const CategoryJobsPage = page(collections, 'CategoryJobsPage');
 const SkillJobsPage = page(collections, 'SkillJobsPage');
 const CompanyJobsPage = page(collections, 'CompanyJobsPage');
+const JobTypePage = page(collections, 'JobTypePage');
 const BatchJobsPage = page(collections, 'BatchJobsPage');
 // Content
 const HiringUpdatesPage = page(updates, 'HiringUpdatesPage');
@@ -160,6 +161,7 @@ export const router = createBrowserRouter([
       { path: 'jobs/category/:slug', element: <CategoryJobsPage /> },
       { path: 'jobs/skill/:slug', element: <SkillJobsPage /> },
       { path: 'jobs/company/:slug', element: <CompanyJobsPage /> },
+      { path: 'jobs/type/:slug', element: <JobTypePage /> },
       { path: 'jobs/batch/:year', element: <BatchJobsPage /> },
       { path: 'jobs/:slug', element: <JobDetailPage /> },
 

@@ -90,7 +90,7 @@ export function toJobListItem(j: PopulatedJob): JobListItemDTO {
     category: j.category
       ? { id: j.category._id.toString(), name: j.category.name, slug: j.category.slug }
       : null,
-    locations: (j.locations ?? []).map((l) => ({ id: l._id.toString(), name: l.name, slug: l.slug })),
+    locations: (j.locations ?? []).map((l) => ({ id: l._id.toString(), name: l.name, slug: l.slug, country: l.country, type: l.type })),
     jobType: j.jobType,
     workMode: j.workMode,
     experienceLevel: j.experienceLevel,

@@ -6,6 +6,7 @@ import { hasPermission } from '../utils/permissions';
 import { buildPagination, skipFor } from '../utils/pagination';
 import { escapeRegex } from '../utils/strings';
 import { recordAudit } from './audit.service';
+import { toCsv } from '../utils/csv';
 import { authService } from './auth.service';
 import { hashPassword } from '../utils/password';
 import { generateOpaqueToken } from '../utils/tokens';
@@ -41,11 +42,30 @@ const toStaff = (a: StaffLean) => ({
   createdAt: new Date(a.createdAt).toISOString(),
 });
 
-/** Count of active Super Admins. The last one can never be demoted or suspended. */
-async function activeSuperAdminCount(): Promise<number> {
-  const superRole = await Role.findOne({ slug: SUPER_ADMIN }).select('_id').lean<{ _id: Types.ObjectId }>();
-  if (!superRole) return 0;
-  return Admin.countDocuments({ role: superRole._id, status: 'active' });
+type StaffRole = { _id: Types.ObjectId; slug: string; permissions: { key: string }[] };
+function checkStaffAuthority(role: StaffRole, actor: StaffActor) {
+  if ((role.slug === SUPER_ADMIN && actor.roleSlug !== SUPER_ADMIN) ||
+    role.permissions.some(({ key }) => !hasPermission(actor.perms, key))) {
+    throw ApiError.forbidden('This role exceeds your staff management permissions.');
+  }
+}
+
+async function updateMembership(target: { _id: Types.ObjectId; role: Types.ObjectId; status: string }, role: StaffRole,
+  change: { role?: Types.ObjectId; status?: string }) {
+  const filter = { _id: target._id, role: target.role, status: target.status };
+  const update = { $set: change, $inc: { credentialVersion: 1 } };
+  if (role.slug !== SUPER_ADMIN || target.status !== 'active') {
+    if (!(await Admin.updateOne(filter, update)).matchedCount) throw ApiError.conflict('Staff membership changed. Refresh and try again.');
+    return;
+  }
+  // All removals write the same role document. MongoDB retries a competing transaction against the committed membership.
+  await Admin.db.transaction(async (session) => {
+    await Role.updateOne({ _id: role._id }, { $inc: { membershipRevision: 1 } }, { session });
+    if (!(await Admin.exists({ role: role._id, status: 'active', _id: { $ne: target._id } }).session(session))) {
+      throw ApiError.conflict('At least one active Super Admin must remain.');
+    }
+    if (!(await Admin.updateOne(filter, update, { session })).matchedCount) throw ApiError.conflict('Staff membership changed. Refresh and try again.');
+  });
 }
 
 function registrationFilter({ registeredFrom, registeredTo }: Pick<AdminUserListQuery, 'registeredFrom' | 'registeredTo'>) {
@@ -61,7 +81,7 @@ export const adminPeopleService = {
     const role = await Role.findOne({ slug: input.role }).select('_id').lean();
     if (!role) throw ApiError.badRequest('The selected staff role is unavailable.');
     const account = await Admin.create({
-      name: input.name, email: input.email, role: role._id, status: 'active', passwordHash: await hashPassword(generateOpaqueToken()),
+      name: input.name, email: input.email, role: role._id, status: 'pending', passwordHash: await hashPassword(generateOpaqueToken()),
     });
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email }, action: 'staff.invite', resource: { type: 'Admin', id: account._id },
@@ -249,11 +269,11 @@ export const adminPeopleService = {
    */
   async setStaffRole(targetId: string, input: AdminStaffRoleInput, actor: StaffActor, context?: RequestContextLite) {
     if (targetId === actor.id) throw ApiError.conflict('You cannot change your own role.');
-    const target = await Admin.findById(targetId).select('role').lean<{ role: Types.ObjectId }>();
+    const target = await Admin.findById(targetId).select('_id role status').lean<{ _id: Types.ObjectId; role: Types.ObjectId; status: string }>();
     if (!target) throw ApiError.notFound('Staff account');
     const [current, next] = await Promise.all([
-      Role.findById(target.role).select('slug').lean<{ _id: Types.ObjectId; slug: string }>(),
-      Role.findOne({ slug: input.role }).select('slug').lean<{ _id: Types.ObjectId; slug: string }>(),
+      Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>(),
+      Role.findOne({ slug: input.role }).populate('permissions', 'key').lean<StaffRole>(),
     ]);
     if (!next) throw ApiError.badRequest('That role does not exist. Run the database sync to create the default roles.');
     if (current?.slug === next.slug) return this.getStaff(targetId);
@@ -261,11 +281,10 @@ export const adminPeopleService = {
     if (next.slug === SUPER_ADMIN || current?.slug === SUPER_ADMIN) {
       if (!hasPermission(actor.perms, '*:manage')) throw ApiError.forbidden('Only a Super Admin can grant or remove the Super Admin role.');
     }
-    if (current?.slug === SUPER_ADMIN && (await activeSuperAdminCount()) <= 1) {
-      throw ApiError.conflict('At least one active Super Admin must remain.');
-    }
-
-    await Admin.updateOne({ _id: targetId }, { $set: { role: next._id } });
+    if (!current) throw ApiError.conflict('The assigned role is unavailable.');
+    checkStaffAuthority(current, actor);
+    checkStaffAuthority(next, actor);
+    await updateMembership(target, current, { role: next._id });
     await revokeSessions('Admin', targetId, 'logout_all');
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
@@ -283,16 +302,11 @@ export const adminPeopleService = {
     const target = await Admin.findById(targetId).select('status role');
     if (!target) throw ApiError.notFound('Staff account');
     if (target.status === input.status) throw ApiError.conflict(`This staff account is already ${input.status}.`);
-    if (input.status === 'suspended') {
-      const role = await Role.findById(target.role).select('slug').lean<{ slug: string }>();
-      if (role?.slug === SUPER_ADMIN) {
-        if (!hasPermission(actor.perms, '*:manage')) throw ApiError.forbidden('Only a Super Admin can suspend a Super Admin.');
-        if ((await activeSuperAdminCount()) <= 1) throw ApiError.conflict('At least one active Super Admin must remain.');
-      }
-    }
+    const role = await Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>();
+    if (!role) throw ApiError.conflict('The assigned role is unavailable.');
+    checkStaffAuthority(role, actor);
     const before = target.status;
-    target.status = input.status;
-    await target.save();
+    await updateMembership(target, role, { status: input.status });
     if (input.status === 'suspended') await revokeSessions('Admin', target._id, 'account_suspended');
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
@@ -305,6 +319,18 @@ export const adminPeopleService = {
     return { id: targetId, status: input.status };
   },
 
+  async revokeStaffSessions(id: string, actor: StaffActor) {
+    const target = await Admin.findById(id).select('role').lean();
+    if (!target) throw ApiError.notFound('Staff account');
+    const role = await Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>();
+    if (!role) throw ApiError.conflict('The assigned role is unavailable.');
+    checkStaffAuthority(role, actor);
+    await Admin.db.transaction(async session => {
+      if (!(await Admin.updateOne({ _id: id, role: target.role }, { $inc: { credentialVersion: 1 } }, { session })).matchedCount) throw ApiError.conflict('The staff role changed.');
+      await Session.updateMany({ accountModel: 'Admin', account: id, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'logout_all' } }, { session });
+    });
+    await recordAudit({ actor: { kind: 'Admin', id: actor.id }, action: 'staff.revoke_sessions', resource: { type: 'Admin', id } });
+  },
   async getStaff(id: string) {
     const row = await Admin.findById(id)
       .select('name email status role lastLoginAt createdAt')
@@ -353,6 +379,8 @@ export const adminPeopleService = {
     const unknown = keys.filter((k) => !known.has(k));
     if (unknown.length) throw ApiError.badRequest(`Unknown permission: ${unknown[0]}`);
 
+    if (keys.includes('*:manage')) throw ApiError.forbidden('Universal access belongs to the Super Admin role.');
+    checkStaffAuthority(role, actor);
     const notHeld = keys.filter((k) => !hasPermission(actor.perms, k));
     if (notHeld.length) throw ApiError.forbidden(`You cannot grant permissions you do not hold: ${notHeld.join(', ')}`);
 
@@ -381,6 +409,8 @@ export const adminPeopleService = {
     if (query.resourceType) filter['resource.type'] = query.resourceType;
     if (query.resourceId) filter['resource.id'] = query.resourceId;
     if (query.actorId) filter['actor.id'] = query.actorId;
+    if (query.result) filter.result = query.result;
+    if (query.from || query.to) filter.createdAt = { ...(query.from && { $gte: query.from }), ...(query.to && { $lte: query.to }) };
     const [rows, total] = await Promise.all([
       AuditLog.find(filter)
         .sort({ createdAt: -1, _id: -1 })
@@ -389,8 +419,10 @@ export const adminPeopleService = {
         .lean<
           {
             _id: Types.ObjectId;
-            actor: { kind: string; id?: Types.ObjectId | null; email?: string | null };
+            actor: { kind: string; id?: Types.ObjectId | null; email?: string | null; role?: string | null };
             action: string;
+            result?: 'success' | 'failure';
+            reason?: string | null;
             resource: { type: string; id?: Types.ObjectId | null };
             changes?: { before?: unknown; after?: unknown } | null;
             metadata?: Record<string, unknown> | null;
@@ -404,8 +436,10 @@ export const adminPeopleService = {
     return {
       items: rows.map((r) => ({
         id: String(r._id),
-        actor: { kind: r.actor.kind, id: r.actor.id ? String(r.actor.id) : null, email: r.actor.email ?? null },
+        actor: { kind: r.actor.kind, id: r.actor.id ? String(r.actor.id) : null, email: r.actor.email ?? null, role: r.actor.role ?? null },
         action: r.action,
+        result: r.result ?? 'success',
+        reason: r.reason ?? null,
         resource: { type: r.resource.type, id: r.resource.id ? String(r.resource.id) : null },
         changes: r.changes ?? null,
         metadata: r.metadata ?? null,
@@ -415,5 +449,19 @@ export const adminPeopleService = {
       })),
       pagination: buildPagination(query.page, query.limit, total),
     };
+  },
+
+  async exportAudit(query: AdminAuditQuery) {
+    const rows: string[][] = [];
+    for (let page = 1; page <= 50; page++) {
+      const result = await this.listAudit({ ...query, page, limit: 100 });
+      rows.push(...result.items.map((entry) => [
+        entry.createdAt, entry.requestId ?? '', entry.actor.id ?? '', entry.actor.role ?? '',
+        entry.action, entry.resource.type, entry.resource.id ?? '', entry.result,
+        entry.reason ?? '',
+      ]));
+      if (!result.pagination.hasNextPage) break;
+    }
+    return toCsv(['Timestamp', 'Request ID', 'Actor ID', 'Actor role', 'Action', 'Entity type', 'Entity ID', 'Result', 'Reason'], rows);
   },
 };

@@ -73,6 +73,16 @@ export function AnnouncementEditorPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { params } = useAdminFilters();
+  const { can } = useAdminPerms();
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [name, setName] = useState('');
+  const templates = useQuery({ queryKey: ['admin','message-templates'], queryFn: () => api.read<{ id: string; name: string; title: string; body: string }[]>('/notifications/templates'), enabled: can('notification:read') });
+  const manage = useMutation({ mutationFn: (action: 'save' | 'delete') => api.write('/notifications/templates' + (templateId ? '/' + templateId : ''),
+    action === 'delete' ? 'DELETE' : templateId ? 'PATCH' : 'POST', action === 'delete' ? undefined : { name, title, body }),
+    onSuccess: async () => { setTemplateId(''); setName(''); await templates.refetch(); } });
+  const test = useMutation({ mutationFn: () => api.write<{ provider: string }>('/notifications/test-email','POST',{ title, body }) });
   const [timing, setTiming] = useState('draft');
   const [confirm, setConfirm] = useState(false);
   const save = useMutation({
@@ -93,13 +103,22 @@ export function AnnouncementEditorPage() {
     <Card className="max-w-3xl p-4 sm:p-6"><form className="space-y-4" onSubmit={(event) => {
       event.preventDefault(); if (timing !== 'draft' && !confirm) return; save.mutate(new FormData(event.currentTarget));
     }}>
-      <label className={label}>Title<Input name="title" required minLength={5} maxLength={140} /></label>
-      <label className={label}>Message<Textarea required name="body" rows={6} minLength={20} maxLength={4000} /></label>
+      {can('notification:read') && <label className={label}>Message template<Select value={templateId} onChange={e => {
+        const selected = templates.data?.find(row => row.id === e.target.value); setTemplateId(e.target.value); setName(selected?.name ?? '');
+        if (selected) { setTitle(selected.title); setBody(selected.body); }
+      }}><option value="">Custom message</option>{templates.data?.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></label>}
+      <label className={label}>Title<Input value={title} onChange={e => setTitle(e.target.value)} name="title" required minLength={5} maxLength={140} /></label>
+      <label className={label}>Message<Textarea value={body} onChange={e => setBody(e.target.value)} required name="body" rows={6} minLength={20} maxLength={4000} /></label>
+      {can('notification:update') && <fieldset className="flex flex-wrap items-end gap-2"><label className={label}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
+        <Button type="button" variant="outline" disabled={manage.isPending || name.trim().length < 2 || title.trim().length < 5 || body.trim().length < 20} onClick={() => manage.mutate('save')}>Save template</Button>
+        {templateId && <Button type="button" variant="ghost" onClick={() => { if (window.confirm('Delete this message template?')) manage.mutate('delete'); }}>Delete template</Button>}</fieldset>}
+      <Button variant="outline" type="button" disabled={test.isPending || title.trim().length < 5 || body.trim().length < 20} onClick={() => test.mutate()}>Send test to my staff email</Button>
+      <MutationFeedback error={manage.error || test.error || templates.error} message={test.data ? 'Test accepted by ' + test.data.provider : manage.isSuccess ? 'Templates updated.' : null} />
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={label}>Category<Select name="category" defaultValue={params.get('category') === 'marketing' ? 'marketing' : 'announcements'}><option value="announcements">Platform announcement</option><option value="marketing">Marketing campaign</option></Select></label>
         <label className={label}>Audience<Select name="audience">{ANNOUNCEMENT_AUDIENCES.map((value) => <option value={value} key={value}>{humanize(value)}</option>)}</Select></label>
       </div>
-      <label className={label}>Link to a JobSetu page<Input name="link" placeholder="/jobs" maxLength={300} /></label>
+      <label className={label}>Link to a DharamAiTech page<Input name="link" placeholder="/jobs" maxLength={300} /></label>
       <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 text-sm font-medium">Channels</legend>
         <label className="flex items-center gap-2 text-sm"><input name="email" type="checkbox" defaultChecked />Email</label>
         <label className="flex items-center gap-2 text-sm"><input name="inApp" type="checkbox" defaultChecked />In-app</label>
@@ -139,13 +158,18 @@ export function NotificationCenterPage() {
 }
 
 export function NewsletterSubscribersPage() {
+  const { can } = useAdminPerms();
+  const qc = useQueryClient();
+  const remove = useMutation({ mutationFn: (id: string) => api.write('/newsletter/' + id, 'DELETE'), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin','newsletter'] }) });
   const { page, setFilter } = useAdminFilters();
   const subscribers = useQuery({ queryKey: ['admin', 'newsletter', page], queryFn: () => api.list<{ id: string; email: string; lastLoginAt: string | null }>('/newsletter', { page }) });
   return <>
     <PageHeader title="Newsletter subscribers" description="Active accounts with a verified email and an explicit weekly digest subscription." />
+    <MutationFeedback error={remove.error} message={remove.isSuccess ? 'Subscription removed.' : null} />
     <QueryContent query={subscribers}>{subscribers.data && <>
       <p className="mb-4 text-sm text-muted-foreground">{subscribers.data.pagination.total.toLocaleString('en-IN')} subscribers</p>
       <AdminTable title="Newsletter subscribers" rows={subscribers.data.items} columns={[
+        { name: 'Subscription', render: row => can('notification:update') && <Button size="sm" variant="outline" disabled={remove.isPending} onClick={() => { if (window.confirm('Unsubscribe this account from the weekly digest?')) remove.mutate(row.id); }}>Unsubscribe</Button> },
         { name: 'Email', render: (row) => row.email }, { name: 'Last sign-in (IST)', render: (row) => row.lastLoginAt ? formatTime(row.lastLoginAt) : '—' },
       ]} />
       <AdminPagination data={subscribers.data.pagination} onChange={(value) => setFilter('page', String(value))} />

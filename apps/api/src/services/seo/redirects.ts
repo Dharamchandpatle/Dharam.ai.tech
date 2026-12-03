@@ -12,7 +12,7 @@ export type SlugResolution =
 const PATH: Record<SlugRedirectType, string> = { job: '/jobs', company: '/companies', article: '/articles' };
 const RESERVED_JOB_SLUGS = new Set(['freshers', 'internships', 'experienced', 'remote', 'government', 'latest', 'closing-soon', 'highest-paying']);
 export function assertJobSlugAvailable(slug: string) {
-  if (RESERVED_JOB_SLUGS.has(slug)) throw ApiError.conflict('This slug is reserved for a JobSetu landing page.');
+  if (RESERVED_JOB_SLUGS.has(slug)) throw ApiError.conflict('This slug is reserved for a DharamAiTech landing page.');
 }
 
 /** Keeps a link from an old slug working. Called whenever an entity's slug changes. */

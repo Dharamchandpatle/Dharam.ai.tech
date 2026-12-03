@@ -1,7 +1,7 @@
 import type { ImportField } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { logger } from '../../config/logger';
-import { ImportRun, JobSource, StagedJob, type IImportRun } from '../../models';
+import { ImportRun, Job, JobSource, StagedJob, type IImportRun } from '../../models';
 import { ApiError } from '../../utils/api-error';
 import { fetchFeedText, mapRow, parseFeed, type FeedRows } from './connectors';
 import { findDuplicates, type DuplicateMatch } from './duplicates';
@@ -71,6 +71,8 @@ export function requestGapMs(rateLimitPerMinute: number): number {
 
 export interface RowResult {
   row: number;
+  raw?: Partial<Record<ImportField, string>>;
+  defaults?: Defaults;
   candidate: Candidate | null;
   issues: Issue[];
   duplicates: DuplicateMatch[];
@@ -101,7 +103,7 @@ export async function evaluateRows(
     const hasError = issues.some((x) => x.severity === 'error');
     const duplicates = !hasError && candidate.sourceIdentifier ? await findDuplicates(candidate, sourceObjectId) : [];
     const status: RowResult['status'] = hasError ? 'invalid' : duplicates.length ? 'duplicate_review' : 'needs_review';
-    results.push({ row: i + 2, candidate, issues, duplicates, status });
+    results.push({ row: i + 2, raw, defaults, candidate, issues, duplicates, status });
   }
   return results;
 }
@@ -133,21 +135,22 @@ async function stage(results: RowResult[], opts: { sourceKey: string; source: Ty
   for (const r of results) {
     if (!r.candidate?.sourceIdentifier) continue;
     if (r.issues.some((x) => x.severity === 'error' && x.field === 'sourceIdentifier' && /more than once/.test(x.message))) continue;
-    const existing = await StagedJob.findOne({ sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier }).select('status').lean<{ status: string }>();
+    const existing = await StagedJob.findOne({ sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier }).select('status job').lean<{ status: string; job?: Types.ObjectId }>();
     if (existing && ['published', 'approved', 'rejected'].includes(existing.status)) {
       await StagedJob.updateOne({ sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier }, { $set: { lastSeenAt: opts.now } });
+      if (existing.job) await Job.updateOne({ _id: existing.job }, { $max: { 'attribution.lastSeenInSourceAt': opts.now } }, { timestamps: false });
       unchanged++;
       continue;
     }
     const fields = { ...r.candidate };
-    await StagedJob.updateOne(
-      { sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier },
+    try { await StagedJob.updateOne(
+      { sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier, status: { $nin: ['published','approved','rejected'] } },
       {
         $set: {
           source: opts.source,
           sourceName: opts.sourceName,
           run: opts.runId,
-          fields,
+          fields, retryFields: r.status === 'invalid' ? r.raw : null, retryDefaults: r.status === 'invalid' ? r.defaults : null,
           issues: r.issues,
           duplicateOf: r.duplicates.map((d) => ({ job: d.job, reason: d.reason })),
           status: r.status,
@@ -157,7 +160,10 @@ async function stage(results: RowResult[], opts: { sourceKey: string; source: Ty
         $setOnInsert: { sourceKey: opts.sourceKey, sourceIdentifier: r.candidate.sourceIdentifier, createdAt: opts.now },
       },
       { upsert: true },
-    );
+    ); } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+      unchanged++;
+    }
   }
   return unchanged;
 }

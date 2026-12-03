@@ -79,7 +79,7 @@ export default function LoginPage({ staff = false }: { staff?: boolean }) {
   return (
     <AuthCard
       title={staff ? 'Staff sign in' : 'Welcome back'}
-      description={staff ? 'For JobSetu team members only.' : 'Sign in to save jobs and manage alerts. Browsing never needs an account.'}
+      description={staff ? 'For DharamAiTech team members only.' : 'Sign in to save jobs and manage alerts. Browsing never needs an account.'}
       footer={
         !staff && (
           <>

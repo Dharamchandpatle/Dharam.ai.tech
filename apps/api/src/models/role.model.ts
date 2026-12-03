@@ -12,6 +12,7 @@ const roleSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 60 },
     slug: slugField,
     description: { type: String, trim: true, maxlength: 300, default: null },
+    membershipRevision: { type: Number, default: 0 },
     permissions: [{ type: Schema.Types.ObjectId, ref: 'Permission' }],
     /** Built-in roles cannot be deleted or renamed through the admin UI. */
     isSystem: { type: Boolean, default: false },

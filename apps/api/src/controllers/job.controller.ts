@@ -54,7 +54,8 @@ export const jobController = {
     const { slug } = validatedParams(res, slugParamsSchema);
     const input = jobReportSchema.parse(req.body ?? {});
     const viewer = req.auth?.kind === 'User' ? req.auth.sub : undefined;
-    await jobService.report(slug, input, viewer);
+    const section = req.path.split('/')[1];
+    await jobService.report(slug, input, viewer, section === 'companies' ? 'Company' : section === 'articles' ? 'Article' : 'Job');
     sendSuccess(res, { reported: true }, 201);
   },
 

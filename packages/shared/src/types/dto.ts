@@ -82,7 +82,7 @@ export interface JobListItemDTO {
   title: string;
   company: CompanySummaryDTO;
   category: Pick<CategoryDTO, 'id' | 'name' | 'slug'> | null;
-  locations: Pick<LocationDTO, 'id' | 'name' | 'slug'>[];
+  locations: (Pick<LocationDTO, 'id' | 'name' | 'slug'> & { country?: string; type?: LocationType })[];
   jobType: JobType;
   workMode: WorkMode;
   experienceLevel: ExperienceLevel;
@@ -234,7 +234,7 @@ export interface ApplicationDTO {
   appliedAt: string | null;
   status: ApplicationStatus;
   notes: string | null;
-  /** Linked JobSetu listing, if any (may have expired). */
+  /** Linked DharamAiTech listing, if any (may have expired). */
   jobSlug: string | null;
   statusHistory: { status: ApplicationStatus; changedAt: string }[];
   createdAt: string;
@@ -307,7 +307,7 @@ export interface JobLifecycleDTO {
   isExpired: boolean;
   /** Closed by the employer or by staff. */
   isClosed: boolean;
-  /** The company is verified by JobSetu staff. */
+  /** The company is verified by DharamAiTech staff. */
   isCompanyVerified: boolean;
   /** Apply link is shown. False for expired and closed listings. */
   canApply: boolean;

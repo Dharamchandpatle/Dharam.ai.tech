@@ -76,11 +76,12 @@ describe('authentication and the staff gate', () => {
     await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(200);
 
     await as('super_admin').patch(`/staff/${id}/status`, { status: 'suspended', reason: 'Test suspension' }).expect(200);
-    const after = await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(403);
-    expect(after.body.error.message).toMatch(/not active/);
+    const after = await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(401);
+    expect(after.body.error.message).toMatch(/expired|invalid/);
 
     await as('super_admin').patch(`/staff/${id}/status`, { status: 'active' }).expect(200);
-    await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(200);
+    await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(401);
+    await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', await loginStaff(email)).expect(200);
   });
 
   it('a staff account cannot suspend itself', async () => {
@@ -298,8 +299,17 @@ describe('report triage', () => {
     reportId = String(report._id);
   });
 
+  it('assigns moderators, retains internal notes and lists moderation totals', async () => {
+    const members = await as('moderator').get('/reports/moderators').expect(200);
+    expect(members.body.data.some((m: { id: string }) => m.id === staffId.moderator)).toBe(true);
+    await as('moderator').patch('/reports/' + reportId, { status:'investigating', assignee:staffId.analyst }).expect(400);
+    await as('moderator').patch('/reports/' + reportId, { status:'investigating', assignee:staffId.moderator }).expect(200);
+    const noted = await as('moderator').patch('/reports/' + reportId, { status:'investigating', internalNote:'Checked the public listing.' }).expect(200);
+    expect(noted.body.data.history.at(-1).note).toBe('Checked the public listing.');
+    expect((await as('moderator').get('/reports/summary')).body.data.investigating).toBeGreaterThan(0);
+  });
   it('shows guest reporters with a masked email only', async () => {
-    const res = await as('moderator').get('/reports?status=open').expect(200);
+    const res = await as('moderator').get('/reports').expect(200);
     const row = res.body.data.find((r: { id: string }) => r.id === reportId);
     expect(row.reporter.emailMasked).toBe('w***@example.com');
     expect(JSON.stringify(res.body)).not.toContain('worried.candidate');
@@ -393,10 +403,10 @@ describe('privilege escalation and role management', () => {
     await as('super_admin').patch(`/staff/${id}/role`, { role: 'editor' }).expect(200);
     const sessions = await Session.countDocuments({ account: id, accountModel: 'Admin', revokedAt: null });
     expect(sessions).toBe(0);
-    // The old access cookie is still a valid token, but permissions come from the database on each request. It now
-    // carries the editor's rights: editing jobs works, and analytics (which editors lack) is refused.
-    await request(app).get('/api/v1/admin/jobs').set('Cookie', cookie).expect(200);
-    await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', cookie).expect(403);
+    await request(app).get('/api/v1/admin/jobs').set('Cookie', cookie).expect(401);
+    const fresh = await loginStaff('promote-me@console.example');
+    await request(app).get('/api/v1/admin/jobs').set('Cookie', fresh).expect(200);
+    await request(app).get('/api/v1/admin/analytics/overview?from=2026-01-01&to=2026-01-07').set('Cookie', fresh).expect(403);
   });
 
   it('an admin cannot suspend a Super Admin, or anyone else', async () => {
@@ -456,6 +466,32 @@ describe('exports and analytics', () => {
 });
 
 describe('audit log and sensitive data', () => {
+  it('shows safe operational status to staff with setting read permission', async () => {
+    const res = await as('admin').get('/system/health').expect(200);
+    expect(res.body.data).toMatchObject({ databaseMode: 'externally-managed', scheduler: { running: false, tasks: [] } });
+    expect(res.body.data.checks.database.status).toBe('up');
+    expect(JSON.stringify(res.body)).not.toMatch(/mongodb\+srv:|REDIS_URL|RESEND_API_KEY/);
+    await as('analyst').get('/system/health').expect(403);
+  });
+
+  it('records failed staff sign-in with role, outcome and request id', async () => {
+    await request(app).post('/api/v1/auth/login').set('Origin', WEB)
+      .send({ email: 'admin@console.example', password: 'wrong-password', accountType: 'admin' }).expect(401);
+    const res = await as('admin').get('/audit?action=auth.login_failed&result=failure').expect(200);
+    const entry = res.body.data.find((row: { actor: { id: string } }) => row.actor.id === staffId.admin);
+    expect(entry).toMatchObject({ action: 'auth.login_failed', result: 'failure', reason: 'incorrect_password', actor: { role: 'admin' } });
+    expect(entry.requestId).toBeTruthy();
+    expect(JSON.stringify(entry)).not.toContain('wrong-password');
+  });
+
+  it('restricts CSV export to staff with audit export permission', async () => {
+    await as('admin').get('/audit/export.csv').expect(403);
+    const res = await as('super_admin').get('/audit/export.csv?result=failure').expect(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.text).toContain('auth.login_failed');
+    expect(res.text).not.toContain('wrong-password');
+  });
+
   it('audit entries are readable by admins and filterable by resource', async () => {
     const res = await as('admin').get(`/audit?resourceType=Job&resourceId=${publishedId}`).expect(200);
     expect(res.body.data.length).toBeGreaterThan(0);
@@ -466,11 +502,12 @@ describe('audit log and sensitive data', () => {
     const cleaned = sanitizeForAudit({
       title: 'Ok',
       passwordHash: '$2a$secret',
-      nested: { refreshToken: 'abc', note: 'x'.repeat(1000) },
-    }) as { title: string; passwordHash: string; nested: { refreshToken: string; note: string } };
+      nested: { refreshToken: 'abc', email: 'private@example.com', note: 'x'.repeat(1000) },
+    }) as { title: string; passwordHash: string; nested: { refreshToken: string; email: string; note: string } };
     expect(cleaned.title).toBe('Ok');
     expect(cleaned.passwordHash).toBe('[redacted]');
     expect(cleaned.nested.refreshToken).toBe('[redacted]');
+    expect(cleaned.nested.email).toBe('[redacted]');
     expect(cleaned.nested.note.length).toBeLessThanOrEqual(501);
   });
 

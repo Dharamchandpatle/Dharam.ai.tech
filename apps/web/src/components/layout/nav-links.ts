@@ -1,4 +1,4 @@
-import { ROUTES } from '@/lib/routes';
+import { paths, ROUTES } from '@/lib/routes';
 
 /**
  * Site navigation. Every destination is a real page or a real filtered query.
@@ -41,7 +41,7 @@ export const FOOTER_COMPANY_LINKS = [
 ] as const;
 
 export const FOOTER_SUPPORT_LINKS = [
-  { label: 'About JobSetu', to: ROUTES.about },
+  { label: 'About DharamAiTech', to: ROUTES.about },
   { label: 'FAQ', to: ROUTES.faq },
   { label: 'Contact', to: ROUTES.contact },
   { label: 'Report a job', to: ROUTES.reportJob },
@@ -52,4 +52,30 @@ export const FOOTER_LEGAL_LINKS = [
   { label: 'Privacy policy', to: ROUTES.privacy },
   { label: 'Terms of service', to: ROUTES.terms },
   { label: 'Disclaimer', to: ROUTES.disclaimer },
+] as const;
+
+export const ALL_JOB_MENU = [
+  { label: 'All jobs', to: ROUTES.jobs },
+  { label: 'Fresher jobs', to: ROUTES.freshers },
+  { label: 'Internship jobs', to: ROUTES.internships },
+  { label: 'Experienced jobs', to: ROUTES.experienced },
+  { label: 'Remote jobs', to: ROUTES.remote },
+  { label: 'Off-campus jobs', to: paths.search('off campus') },
+  { label: 'Campus hiring', to: paths.search('campus hiring') },
+  { label: 'Walk-in drives', to: ROUTES.hiringUpdates },
+  { label: 'Apprenticeships', to: '/jobs/type/apprenticeship' },
+  { label: 'Graduate trainee jobs', to: paths.search('graduate trainee') },
+  { label: 'Part-time jobs', to: '/jobs/type/part-time' },
+  { label: 'Contract jobs', to: '/jobs/type/contract' },
+  { label: 'Government jobs', to: ROUTES.government },
+  { label: 'Closing soon', to: ROUTES.closingSoon },
+  { label: 'Latest jobs', to: ROUTES.latest },
+  { label: 'Highest paying', to: ROUTES.highestPaying },
+] as const;
+
+export const GOVERNMENT_JOB_MENU = [
+  { label: 'All government jobs', to: ROUTES.government },
+  { label: 'PSU jobs', to: '/jobs?sector=psu' },
+  { label: 'Government internships', to: ROUTES.government + '?jobType=internship' },
+  { label: 'Apprenticeships', to: ROUTES.government + '?jobType=apprenticeship' },
 ] as const;

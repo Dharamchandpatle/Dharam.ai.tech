@@ -21,7 +21,7 @@ export interface WebsiteAnalytics {
 
 export const MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export const MEDIA_MAX_BYTES = 2 * 1024 * 1024;
-export const mediaPathSchema = z.string().regex(/^\/api\/v1\/media\/[0-9a-f]{24}$/, 'Choose a JobSetu media asset');
+export const mediaPathSchema = z.string().regex(/^\/api\/v1\/media\/[0-9a-f]{24}$/, 'Choose a DharamAiTech media asset');
 export const mediaLinkSchema = z.union([
   mediaPathSchema,
   z.string().trim().max(500).url('Enter a full URL').refine((value) => /^https?:\/\//i.test(value), 'Use an http or https URL'),

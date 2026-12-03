@@ -9,6 +9,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/contexts/theme-context';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { useBranding } from '@/hooks/use-site-settings';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { cn } from '@/lib/utils';
 import { AdminToasts } from './admin-toast';
 
@@ -34,6 +36,8 @@ export function AdminShell() {
   const allLinks = groups.flatMap((group) => group.links);
   const active = allLinks.map((item) => ({ item, rank: matchAdminLink(item, pathname, search) }))
     .filter((candidate) => candidate.rank >= 0).sort((a, b) => b.rank - a.rank)[0]?.item;
+  const { name } = useBranding();
+  useDocumentTitle(active?.label ?? 'Admin Dashboard');
   const searchTerm = term.trim().toLowerCase();
   const matchResults = [...allLinks, ...ADMIN_ACTIONS.filter((item) => can(item.permission))]
     .filter((item, index, entries) => entries.findIndex(({ to }) => to === item.to) === index)
@@ -115,7 +119,7 @@ export function AdminShell() {
       <a href="#admin-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:p-3">Skip to content</a>
       <aside aria-label="Admin sidebar" className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200 motion-reduce:transition-none lg:flex', collapsed ? 'w-16' : 'w-64')}>
         <div className={cn('flex h-16 shrink-0 items-center justify-between gap-1 border-b border-border px-3', collapsed && 'justify-center')}>
-          {!collapsed && <Link to="/admin" className="flex min-w-0 items-center gap-2 font-semibold"><ShieldIcon className="size-5 shrink-0 text-primary" aria-hidden /> JobSetu Admin</Link>}
+          {!collapsed && <Link to="/admin" className="flex min-w-0 items-center gap-2 font-semibold"><ShieldIcon className="size-5 shrink-0 text-primary" aria-hidden /><span className="truncate">{name} Admin</span></Link>}
           <Button variant="ghost" size="icon" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}>
             {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
           </Button>
@@ -128,7 +132,7 @@ export function AdminShell() {
           <div className="flex min-w-0 items-center gap-2">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger asChild><Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation"><MenuIcon /></Button></SheetTrigger>
-              <SheetContent className="admin-workspace bg-card text-foreground" title="JobSetu Admin">{navigation(false)}</SheetContent>
+              <SheetContent className="admin-workspace bg-card text-foreground" title={name + ' Admin'}>{navigation(false)}</SheetContent>
             </Sheet>
             <nav aria-label="Breadcrumb" className="min-w-0 truncate text-sm text-muted-foreground">
               <Link to="/admin" className="hidden hover:underline sm:inline">Admin</Link>

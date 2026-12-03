@@ -14,8 +14,9 @@
 4. Once a message is sent, its body is cleared. The delivery row keeps the category, status, attempts, provider name,
    click count and a masked recipient, and expires after 180 days.
 
-Request handlers never send mail directly. Job-alert digests, saved-job deadline reminders, employer submission updates,
-application follow-ups and announcements all go through the queue.
+Job-alert digests, saved-job deadline reminders, employer submission updates, application follow-ups and announcements go
+through the queue. Account and security email uses the existing direct mail path, and an authorized staff member can send a
+single test email to their own address.
 
 ## Categories
 
@@ -47,7 +48,7 @@ application follow-ups and announcements all go through the queue.
 - **Unsubscribe.** Signed tokens (HMAC, no personal data in the token). `GET` shows a confirmation page, and `POST` supports
   one-click unsubscribe from mail clients. Category tokens expire after one year.
 - **Click tracking.** `GET /api/v1/notifications/click?t=…` counts the click and redirects to a path on this site only.
-  The web host must forward `/api/v1` to the API for these links to work in production.
+  Set `PUBLIC_API_ORIGIN` on split-host deployments so email action links reach the API.
 
 ## Administration
 
@@ -67,9 +68,9 @@ Requires the `notification` permission (`notification:read`, `notification:creat
   official provider integration, which has not been built.
 - **Browser push.** Subscriptions are stored and endpoints are protected from takeover. Nothing is sent, because
   `PUSH_CONFIGURED` is false. There is no VAPID configuration and no service worker yet.
-- **In-app notifications.** Job-alert markers and in-app items exist. The full notification-centre screen is not built in the web app.
+- Users, employers and staff can read notifications for their own account. Announcements respect the recipient’s category and channel preferences. The email worker checks consent again before delivery.
 - **Account and security email** is still sent directly, with an `EmailLog` entry, so that it is never delayed.
-- **Admin web screens** for announcements and analytics are not built. The API is complete and tested.
+- Staff manage audiences, templates, announcements, delivery history, failures, retries and test email under **Admin → Communications**. A test email goes to the current staff account. Automated tests use the memory provider.
 
 ## Tests
 

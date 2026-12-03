@@ -5,6 +5,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } 
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/contexts/theme-context';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { employerService } from '@/services/employer.service';
 import { cn } from '@/lib/utils';
 
@@ -19,6 +20,7 @@ export function RequireEmployer({ children }: { children: ReactNode }) {
 }
 
 export function EmployerShell() {
+  useDocumentTitle('Employer dashboard');
   const { account, signOut } = useAuth();
   const navigate = useNavigate();
   const { companyId } = useParams();

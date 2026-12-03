@@ -69,7 +69,7 @@ export function JobLandingPage() {
     canonicalPath: page?.canonicalPath,
     robots: page?.indexable ? 'index' : 'noindex',
     title: page?.title,
-    description: page ? `${page.liveJobs} live ${page.liveJobs === 1 ? 'opening' : 'openings'} listed on JobSetu.` : undefined,
+    description: page ? `${page.liveJobs} live ${page.liveJobs === 1 ? 'opening' : 'openings'} listed on DharamAiTech.` : undefined,
     jsonLd: page
       ? [
           breadcrumbJsonLd([

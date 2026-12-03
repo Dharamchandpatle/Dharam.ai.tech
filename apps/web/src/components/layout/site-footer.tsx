@@ -7,10 +7,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/auth-context';
 import { useSiteSettings, useWebsitePreferences } from '@/hooks/use-site-settings';
-import { SEED_DATA_NOTICE, SITE_CONTACT, SOCIAL_LINKS } from '@/lib/site';
+import { SEED_DATA_NOTICE, SITE_CONTACT } from '@/lib/site';
 import { FOOTER_COMPANY_LINKS, FOOTER_JOB_LINKS, FOOTER_LEGAL_LINKS, FOOTER_SUPPORT_LINKS } from './nav-links';
 import { apiRequest } from '@/services/api-client';
 import { CmsLink } from '@/components/common/cms-content';
+import { SocialFooterLinks } from './floating-social-media';
 
 type LinkItem = { label: string; to: string };
 
@@ -60,36 +61,6 @@ export function Newsletter({ id = 'newsletter' }: { id?: string } = {}) {
   );
 }
 
-function SocialLinks() {
-  const settings = useSiteSettings().data;
-  const communityLinks = [{ label: 'WhatsApp', key: 'community.whatsapp_url' }, { label: 'Telegram', key: 'community.telegram_url' }].flatMap(({ label, key }) => {
-    const value = settings?.[key];
-    return typeof value === 'string' && /^https:\/\//i.test(value) ? [{ label, href: value }] : [];
-  });
-  return (
-    <ul className="flex flex-wrap gap-2" aria-label="Social media">
-      {[...SOCIAL_LINKS, ...communityLinks].map((s) => (
-        <li key={s.label}>
-          {s.href ? (
-            <a href={s.href} target="_blank" rel="noopener noreferrer" className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-secondary">
-              {s.label}
-            </a>
-          ) : (
-            <span
-              aria-disabled="true"
-              title={`${s.label} channel: coming soon`}
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-dashed px-3 py-1.5 text-xs font-medium text-muted-foreground"
-            >
-              {s.label}
-              <span className="text-[10px] uppercase tracking-wide">soon</span>
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function SiteFooter() {
   const settings = useSiteSettings().data;
   const footer = settings?.['site.footer_copy'];
@@ -98,22 +69,20 @@ export function SiteFooter() {
   const brand = branding?.name || BRAND.name;
   const description = config?.description || branding?.description || (typeof footer === 'string' && footer.trim() ? footer : BRAND.description);
   const support = config?.supportEmail || branding?.supportEmail || SITE_CONTACT.supportEmail;
-  const community = [config?.whatsapp && { label: 'WhatsApp', url: config.whatsapp }, config?.telegram && { label: 'Telegram', url: config.telegram }]
-    .filter((item) => Boolean(item));
   return (
     <footer className="mt-20 border-t border-border bg-surface">
       <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[1.3fr_2fr]">
         <div className="space-y-5">
-          <Logo image={config?.logo} />
+          <div className="space-y-1.5">
+            <Logo image={config?.logo} />
+            {branding?.tagline && <p className="text-sm font-medium text-muted-foreground">{branding.tagline}</p>}
+          </div>
           <p className="max-w-md text-sm leading-relaxed text-muted-foreground">{description}</p>
           <p className="max-w-md text-sm text-muted-foreground">
             {brand} never charges candidates. If a listing asks you for money, report it from the listing page.
           </p>
           {config?.newsletter !== false && <Newsletter />}
-          {config ? <ul className="flex flex-wrap gap-2" aria-label="Social media">
-            {[...config.socials, ...community].map((item) => item && <li key={`${item.label}:${item.url}`}><CmsLink href={item.url}
-              className="inline-block rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-secondary">{item.label}</CmsLink></li>)}
-          </ul> : <SocialLinks />}
+          <SocialFooterLinks />
         </div>
 
         <div className="grid gap-8 sm:grid-cols-3">

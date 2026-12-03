@@ -54,7 +54,7 @@ export default function JobDetailPage() {
   const description = job?.seo?.metaDescription || snippet(job?.description);
   useDocumentTitle(title, description ?? undefined);
   // Expired listings are never presented as open: no JobPosting markup, and search engines are asked not to list them.
-  const expired = job?.lifecycle.isExpired ?? false;
+  const expired = job ? !job.lifecycle.canApply : true;
   useSeo({
     canonicalPath: job ? paths.job(job.slug) : undefined,
     robots: expired ? 'noindex' : 'index',
@@ -127,10 +127,10 @@ export default function JobDetailPage() {
               </Link>
               {c.isVerified ? (
                 <span className="inline-flex items-center gap-1 text-primary">
-                  <BadgeCheckIcon className="size-4" aria-hidden /> Verified by JobSetu
+                  <BadgeCheckIcon className="size-4" aria-hidden /> Verified by DharamAiTech
                 </span>
               ) : (
-                <span className="text-xs">Not verified by JobSetu yet</span>
+                <span className="text-xs">Not verified by DharamAiTech yet</span>
               )}
             </p>
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">

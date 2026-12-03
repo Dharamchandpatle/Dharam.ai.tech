@@ -32,9 +32,11 @@ The source of truth is `apps/api/src/models/*.model.ts`. Enums live in `packages
 | **Article** | Hiring news (no learning content) | title, slug, excerpt, content, coverImage, category, tags, status, publishedAt, author→Admin, relatedJobs[], relatedCompanies[], views, seo | slug unique*, status+publishedAt, status+category+publishedAt, text | soft |
 | **JobSubmission** | Moderation queue | submittedBy{kind,id}, contact{name,email,phone}, company, payload{title…lastDateToApply}, status, reviewedBy→Admin, reviewNotes, job→Job | status+createdAt, submittedBy, contact.email | soft |
 | **Report** | Trust and safety flag | targetType + target (refPath: Job/Company/Article), reason, details, reporter{kind,id,email}, status, resolvedBy | status+createdAt, targetType+target+status | kept |
-| **AuditLog** | Privileged action trail | actor{kind,id,email}, action `noun.verb`, resource{type,id}, changes{before,after}, metadata, ip, userAgent, requestId | resource, actor, action, createdAt (each with createdAt) | **immutable** (update/delete hooks throw) |
+| **AuditLog** | Privileged action trail | actor{kind,id,email,role}, action `noun.verb`, resource{type,id}, result, reason, changes{before,after}, metadata, ip, userAgent, requestId | resource, actor, action, result, createdAt (each with createdAt) | **immutable** (update/delete hooks throw) |
 | **Session** | Refresh-token rotation | account (refPath accountModel), tokenHash (SHA-256 of jti), family, expiresAt, revokedAt, revokedReason (rotated/logout/logout_all/reuse_detected/password_changed), lastUsedAt, userAgent, ipHash | tokenHash unique, account+model+revokedAt, family, **TTL** on expiresAt | TTL |
 | **SystemSetting** | Runtime config | key (dotted), value (type-checked against valueType), group, isPublic, updatedBy | key unique, group+key, isPublic | hard |
+
+`SchedulerRun` stores the most recent status, completion time and duration for each background task. `/api/v1/admin/system/health` reads this collection and returns task names and status without raw error messages.
 
 \* partial unique index (`isDeleted: false`).
 

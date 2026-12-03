@@ -29,7 +29,7 @@ export function publicJobFilter(now = new Date()): JobFilter {
 const LIST_POPULATE = [
   { path: 'company', select: 'name slug logo type isVerified' },
   { path: 'category', select: 'name slug' },
-  { path: 'locations', select: 'name slug' },
+  { path: 'locations', select: 'name slug country type' },
   { path: 'skills', select: 'name slug' },
 ];
 

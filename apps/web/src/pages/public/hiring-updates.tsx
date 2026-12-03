@@ -16,7 +16,7 @@ import { ApiRequestError } from '@/services/api-client';
 
 /** Hiring updates are the platform's recruitment drives. Each one is a real job listing flagged as a drive. */
 export function HiringUpdatesPage() {
-  useDocumentTitle('Hiring updates', 'Walk-in interviews and recruitment drives from employers on JobSetu, with dates and venues.');
+  useDocumentTitle('Hiring updates', 'Walk-in interviews and recruitment drives from employers on DharamAiTech, with dates and venues.');
   const drives = useJobs({ drive: true, sort: 'recent', limit: 30 });
 
   return (
@@ -24,7 +24,7 @@ export function HiringUpdatesPage() {
       <PageHeader
         eyebrow="Hiring updates"
         title="Hiring drives and walk-ins"
-        description="Walk-in interviews and recruitment drives from employers on JobSetu. Each update links to the full listing. Company news and notices are coming later."
+        description="Walk-in interviews and recruitment drives from employers on DharamAiTech. Each update links to the full listing. Company news and notices are coming later."
         breadcrumbs={[{ label: 'Hiring updates' }]}
       />
       <PageContainer className="py-10">
@@ -134,7 +134,7 @@ export function HiringUpdateDetailPage() {
               <CompanyLogo name={j.company.name} logoUrl={j.company.logoUrl} size="lg" />
               <div>
                 <p className="font-semibold">{j.company.name}</p>
-                <p className="text-sm text-muted-foreground">{j.company.industry ?? 'Employer on JobSetu'}</p>
+                <p className="text-sm text-muted-foreground">{j.company.industry ?? 'Employer on DharamAiTech'}</p>
               </div>
             </div>
             <dl className="grid gap-4 sm:grid-cols-2">

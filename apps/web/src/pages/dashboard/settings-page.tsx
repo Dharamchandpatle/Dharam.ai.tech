@@ -107,7 +107,7 @@ function ConsentSettingsForm({ profile }: { profile: UserProfileDTO }) {
       {save.isError && <FormAlert message={save.error.message} />}
       <Toggle label="Personalisation" description="Keep a recently-viewed history and recommend jobs from your preferences." checked={consent.personalization} onChange={(v) => setConsent((c) => ({ ...c, personalization: v }))} />
       <Toggle label="Marketing emails" description="Occasional hiring-season roundups." checked={consent.marketingEmails} onChange={(v) => setConsent((c) => ({ ...c, marketingEmails: v }))} />
-      <Toggle label="Usage analytics" description="Anonymous statistics that help us improve JobSetu." checked={consent.analytics} onChange={(v) => setConsent((c) => ({ ...c, analytics: v }))} />
+      <Toggle label="Usage analytics" description="Anonymous statistics that help us improve DharamAiTech." checked={consent.analytics} onChange={(v) => setConsent((c) => ({ ...c, analytics: v }))} />
       {profile.consent.updatedAt && <p className="text-xs text-muted-foreground">Last updated {formatDate(profile.consent.updatedAt)}</p>}
       <Button type="submit" disabled={!dirty || save.isPending}>{save.isPending ? 'Saving…' : 'Save privacy settings'}</Button>
     </form>

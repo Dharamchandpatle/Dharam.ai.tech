@@ -56,9 +56,9 @@ export const jobsService = {
   },
 
   /** Files a report for review. It is stored for the moderation team and does not change the listing by itself. */
-  async reportJob(slug: string, body: JobReportInput) {
+  async reportJob(slug: string, body: JobReportInput, section: 'jobs' | 'companies' | 'articles' = 'jobs') {
     return (
-      await apiRequest<{ reported: boolean }>(`/api/v1/jobs/${encodeURIComponent(slug)}/report`, { method: 'POST', body })
+      await apiRequest<{ reported: boolean }>(`/api/v1/${section}/${encodeURIComponent(slug)}/report`, { method: 'POST', body })
     ).data;
   },
 

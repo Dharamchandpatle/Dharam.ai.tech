@@ -129,7 +129,7 @@ export const mailTemplates = {
       event === 'published' ? 'Your job is live' : event === 'rejected' ? 'Your job was not approved' : 'Changes are needed before review';
     const detail =
       event === 'published'
-        ? 'The listing is now visible on JobSetu. Candidates can apply through the link you gave.'
+        ? 'The listing is now visible on DharamAiTech. Candidates can apply through the link you gave.'
         : event === 'rejected'
           ? "The reviewer's reason is below. You can duplicate the listing, fix the issue and submit it again."
           : 'The reviewer asked for changes below. Edit the draft and submit it again to continue the review.';

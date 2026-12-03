@@ -12,6 +12,25 @@ const DESKTOP_ITEMS: { name: string; path: RegExp }[] = [
   { name: 'Articles', path: /\/articles$/ },
 ];
 
+test('keeps the brand, primary links and actions within separate header sections', async ({ page }) => {
+  await page.goto('/');
+  const header = page.locator('.site-header-row');
+  await expect(header.getByRole('link', { name: 'DharamAiTech home' })).toBeVisible();
+  for (const width of [320, 375, 390, 425, 768, 1024, 1280, 1366, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const violations = await header.evaluate((row) => {
+      const viewport = document.documentElement.clientWidth;
+      const sections = Array.from(row.children, (element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
+      return sections.flatMap((rect, index) => {
+        const preceding = sections[index - 1];
+        return rect.left < -1 || rect.right > viewport + 1 || (preceding && rect.left < preceding.right - 1)
+          ? [index] : [];
+      });
+    });
+    expect(violations, 'overlapping or clipped header sections at ' + width + 'px').toEqual([]);
+  }
+});
+
 test.describe('desktop navigation', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -28,7 +47,7 @@ test.describe('desktop navigation', () => {
 
   test('the logo returns home from any page', async ({ page }) => {
     await page.goto('/companies', { waitUntil: 'load' });
-    await page.getByRole('link', { name: /JobSetu/ }).first().click();
+    await page.getByRole('link', { name: 'DharamAiTech home' }).first().click();
     await expect(page).toHaveURL(/\/$/);
   });
 });

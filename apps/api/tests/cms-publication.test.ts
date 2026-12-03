@@ -1,9 +1,9 @@
-import type { HomeCms, BannerCms, CmsKey, CmsDocument } from '@jobsetu/shared';
+import type { HomeCms, BannerCms, CmsKey, CmsDocument, SocialMediaCms, SocialMediaLink } from '@jobsetu/shared';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { bootstrapDatabase } from '../src/db/bootstrap';
-import { Admin, CmsBannerMetric, Company, Role } from '../src/models';
+import { Admin, CmsBannerMetric, CmsEntry, Company, Job, Role } from '../src/models';
 import { hashPassword } from '../src/utils/password';
 import { env } from '../src/config/env';
 import { cookieHeader, cookies, lastMailToken, PASSWORD, signUp } from './helpers';
@@ -52,6 +52,28 @@ beforeAll(async () => {
 });
 
 describe('CMS release workflow', () => {
+  it('restricts social settings to the Super Admin and serves only valid, ordered live profiles', async () => {
+    const x: SocialMediaLink = { platform: 'x', name: 'X', url: 'https://example.org/x', enabled: true, order: 2,
+      tooltip: '', openInNewTab: true, mobile: true, desktop: true, floating: true, footer: true };
+    const telegram = { ...x, platform: 'telegram' as const, name: 'Telegram', url: 'https://example.org/telegram', order: 1 };
+    const disabled = { ...x, platform: 'discord' as const, name: 'Discord', url: 'https://example.org/discord', enabled: false };
+    const config: SocialMediaCms = { floatingEnabled: true, position: 'right', defaultExpanded: false, desktop: true, mobile: true,
+      links: [x, telegram, disabled] };
+    const path = '/cms/social-media';
+    await request(app).get('/api/v1/admin' + path).expect(401);
+    await staff(editor).get(path).expect(403);
+    await staff(editor).put(path + '/draft', { version: 0, draft: config }).expect(403);
+    await draft('social-media', 0, { ...config, links: [{ ...x, url: 'javascript:alert(1)' }] }).expect(422);
+    await draft('social-media', 0, { ...config, links: [x, x] }).expect(422);
+    await draft('social-media', 0, config).expect(200);
+    expect((await settings()).body.data['cms.social-media']).toBeUndefined();
+    const published = await live('social-media', 1);
+    expect((await CmsEntry.findOne({ key: 'social-media' }).orFail()).live).toEqual(config);
+    expect((await settings()).body.data['cms.social-media']).toEqual({ ...config, links: [telegram, x] });
+    await action('social-media', published.version, 'archive').expect(200);
+    expect((await settings()).body.data['cms.social-media']).toBeUndefined();
+  });
+
   it('keeps drafts private, detects concurrent writes, publishes and restores earlier homepage versions', async () => {
     const home: HomeCms = {
       hero: { title: 'First homepage', description: '', image: null, imageAlt: '', searchPlaceholder: 'Find a role',
@@ -103,10 +125,11 @@ describe('CMS release workflow', () => {
   });
 
   it('counts engagement only for live active banners and returns dashboard data under staff access', async () => {
-    const template: BannerCms['items'][number] = { id: 'test-cms-banner', type: 'hiring_alert', title: 'Hiring alert',
+    const template: BannerCms['items'][number] = { id: 'test-cms-banner', type: 'promotion', title: 'Hiring alert',
       description: 'Banner test', image: null, mobileImage: null, imageAlt: '', cta: { label: 'Browse', url: '/jobs' },
       placement: 'home_top', priority: 1, startsAt: null, endsAt: null, active: true, audience: 'everyone', device: 'all', dismissible: true };
-    const send = (id: string, event: string) => request(app).post('/api/v1/analytics/banner').send({ id, event });
+    const send = (id: string, event: string, path = '/jobs') => request(app).post('/api/v1/analytics/banner')
+      .send({ id, event, ...(['landing', 'referral'].includes(event) ? { path } : {}) });
     await draft('banners', 0, { items: [template, { ...template, id: 'future-banner', startsAt: new Date(Date.now() + 86400000).toISOString() }] }).expect(200);
     await send(template.id, 'impression').expect(204);
     expect(await CmsBannerMetric.countDocuments()).toBe(0);
@@ -115,10 +138,35 @@ describe('CMS release workflow', () => {
     await send('future-banner', 'impression').expect(204);
     await send(template.id, 'impression').expect(204);
     await send(template.id, 'click').expect(204);
+    await send(template.id, 'landing').set('DNT', '1').expect(204);
+    await send(template.id, 'referral').set('Sec-GPC', '1').expect(204);
+    await send(template.id, 'landing', '/articles').expect(204);
+    await send(template.id, 'landing').expect(204);
+    await send(template.id, 'referral').expect(204);
     const overview = await staff().get('/cms/overview').expect(200);
     expect(overview.body.data.site).toMatchObject({ activeBanners: 1,
-      bannerPerformance: [{ id: template.id, title: template.title, impressions: 1, clicks: 1 }] });
+      bannerPerformance: [{ id: template.id, title: template.title, impressions: 1, clicks: 1, landings: 1, referrals: 1 },
+        { id: 'future-banner', impressions: 0, clicks: 0, landings: 0, referrals: 0 }] });
     expect((await staff(editor).get('/cms/overview').expect(200)).body.data.site).toBeUndefined();
+  });
+
+  it('removes a sponsored job campaign from public settings when the listing closes', async () => {
+    const company = await Company.create({ name: 'Campaign Test Co', slug: 'campaign-test-co', type: 'private' });
+    await Job.create({ title: 'Campaign test role', slug: 'campaign-test-role', company: company._id,
+      companyName: company.name, jobType: 'full_time', workMode: 'onsite', experienceLevel: 'entry',
+      description: 'A published role used to verify that closed sponsored jobs are withdrawn.',
+      applyMethod: 'email', applyEmail: 'jobs@campaign.example', status: 'published', postedAt: new Date() });
+    const campaign: BannerCms['items'][number] = { id: 'campaign-job', type: 'promotion', title: 'Campaign job',
+      description: '', advertiser: 'Campaign Test Co', promotionKind: 'sponsored_job', entitySlug: 'campaign-test-role',
+      image: null, mobileImage: null, imageAlt: '', cta: null,
+      placement: 'home_top', priority: 1, startsAt: null, endsAt: null, active: true,
+      audience: 'everyone', device: 'all', dismissible: false };
+    const current = await CmsEntry.findOne({ key: 'banners' }).orFail();
+    await draft('banners', current.version, { items: [campaign] }).expect(200);
+    await live('banners', current.version + 1);
+    expect((await settings()).body.data['cms.banners'].items).toEqual(expect.arrayContaining([expect.objectContaining({ id: campaign.id })]));
+    await Job.updateOne({ slug: 'campaign-test-role' }, { $set: { status: 'closed' } });
+    expect((await settings()).body.data['cms.banners'].items).toEqual([]);
   });
 
   it('enforces article reviewer permissions, keeps scheduled content private, and restores revisions', async () => {
@@ -155,7 +203,7 @@ describe('CMS release workflow', () => {
     expect(used).toMatchObject({ width: 1, height: 1, type: 'image/png' });
     await staff().patch(`/media/${used.id}`, { title: 'Test thumbnail', alt: 'Pixel', tags: ['Covers'] }).expect(200);
     expect((await staff().get('/media?tag=covers&q=thumbnail').expect(200)).body.data).toEqual([expect.objectContaining({ id: used.id, title: 'Test thumbnail' })]);
-    await draft('branding', 0, { name: 'JobSetu', tagline: '', description: '', logo: used.path, darkLogo: null, favicon: null,
+    await draft('branding', 0, { name: 'DharamAiTech', tagline: '', description: '', logo: null, darkLogo: null, mobileLogo: used.path, favicon: null,
       primary: null, secondary: null, contact: '', supportEmail: null, metaTitle: '', metaDescription: '', socialImage: null }).expect(200);
     const referenced = await staff().get(`/media/${used.id}/references`).expect(200);
     expect(referenced.body.data).toContainEqual({ type: 'CMS document', label: 'branding' });

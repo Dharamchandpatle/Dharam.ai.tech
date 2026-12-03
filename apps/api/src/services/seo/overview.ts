@@ -1,5 +1,6 @@
-import { Article, Job, SlugRedirect } from '../../models';
-import { expiredJobFilter } from './shared';
+import { Article, CmsEntry, Company, Job, SlugRedirect } from '../../models';
+import { managedLinks, unavailableLinks } from '../cms.service';
+import { expiredJobFilter, liveJobFilter } from './shared';
 import { seoSettings } from './settings';
 import { sitemapStatus } from './sitemap';
 
@@ -34,13 +35,33 @@ async function articleMetadataCheck(now: Date) {
   };
 }
 
+async function listingMetadataCheck(now: Date) {
+  const [companyIds, duplicateGroups] = await Promise.all([
+    Job.distinct('company', liveJobFilter(now)),
+    Job.aggregate<{ _id: string; titles: string[]; slugs: string[]; n: number }>([
+      { $match: liveJobFilter(now) },
+      { $project: { slug: 1, title: { $ifNull: ['$seo.metaTitle', { $concat: ['$title', ' at ', '$companyName'] }] } } },
+      { $group: { _id: { $toLower: '$title' }, titles: { $push: '$title' }, slugs: { $push: '$slug' }, n: { $sum: 1 } } },
+      { $match: { n: { $gt: 1 } } },
+      { $sort: { n: -1 } },
+      { $limit: LIST_LIMIT },
+    ]),
+  ]);
+  const missing = { _id: { $in: companyIds }, description: { $in: [null, ''] }, 'seo.metaDescription': { $in: [null, ''] } };
+  const [missingDescription, sample] = await Promise.all([
+    Company.countDocuments(missing),
+    Company.find(missing).sort({ name: 1 }).limit(LIST_LIMIT).select('name slug').lean<{ name: string; slug: string }[]>(),
+  ]);
+  return { missingDescription, missingDescriptionSample: sample, duplicateTitleGroups: duplicateGroups.map(g => ({ title: g.titles[0] ?? g._id, count: g.n, slugs: g.slugs })) };
+}
+
 /**
  * Admin view of search readiness: indexing controls, sitemap sizes, expired listings kept out of the index, broken
  * application links, noindex articles, article metadata problems and slug redirects. Counts come straight from the
  * database; nothing is cached, so the sitemap "generated" time is the moment this was requested.
  */
 export async function seoOverview(now = new Date()) {
-  const [settings, sitemaps, expiredHidden, brokenCount, brokenSample, noindexArticles, redirects, articleMetadata] = await Promise.all([
+  const [settings, sitemaps, expiredHidden, brokenCount, brokenSample, noindexArticles, redirects, articleMetadata, listingMetadata, liveCms] = await Promise.all([
     seoSettings(),
     sitemapStatus(now),
     Job.countDocuments(expiredJobFilter(now)),
@@ -53,10 +74,14 @@ export async function seoOverview(now = new Date()) {
     Article.countDocuments({ status: 'published', 'seo.noindex': true }),
     SlugRedirect.countDocuments({}),
     articleMetadataCheck(now),
+    listingMetadataCheck(now),
+    CmsEntry.find({ live: { $ne: null } }).select('live').lean(),
   ]);
+  const brokenInternal = await unavailableLinks(liveCms.flatMap(entry => managedLinks(entry.live)));
 
   return {
     articleMetadata,
+    listingMetadata,
     indexing: { enabled: settings.indexingEnabled, landingMinJobs: settings.landingMinJobs },
     sitemaps,
     sitemapsGeneratedAt: now.toISOString(),
@@ -69,6 +94,7 @@ export async function seoOverview(now = new Date()) {
         checkedAt: j.attribution?.applicationUrlCheckedAt ? new Date(j.attribution.applicationUrlCheckedAt).toISOString() : null,
       })),
     },
+    brokenInternalLinks: { count: brokenInternal.length, sample: brokenInternal.slice(0, LIST_LIMIT) },
     noindexArticles,
     slugRedirects: redirects,
   };

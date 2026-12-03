@@ -34,5 +34,7 @@ export * from './announcement.model';
 export * from './push-subscription.model';
 export * from './slug-redirect.model';
 export * from './media-asset.model';
+export * from './message-template.model';
+export * from './seo-page.model';
 export * from './website-day.model';
 export * from './cms-entry.model';

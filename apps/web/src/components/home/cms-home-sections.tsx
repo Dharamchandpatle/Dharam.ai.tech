@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { footerCmsSchema, HOME_JOB_COMPONENTS, type CompanyDTO, type HomeCmsSection, type JobListItemDTO, type JobListQueryInput } from '@jobsetu/shared';
+import { HOME_JOB_COMPONENTS, type CompanyDTO, type HomeCmsSection, type JobListItemDTO, type JobListQueryInput } from '@jobsetu/shared';
 import { Link } from 'react-router';
 import { CmsLink } from '@/components/common/cms-content';
 import { EmptyState, ErrorState } from '@/components/common/states';
@@ -10,7 +10,7 @@ import { Newsletter } from '@/components/layout/site-footer';
 import { Button } from '@/components/ui/button';
 import { useArticles } from '@/hooks/use-content';
 import { useCategories, useCompanies, useJobs, useLocations, useSkills } from '@/hooks/use-jobs';
-import { useSiteSettings } from '@/hooks/use-site-settings';
+import { SocialProfileLink, useSocialMedia } from '@/components/layout/floating-social-media';
 import { apiRequest } from '@/services/api-client';
 import { CmsBannerSlot } from '@/components/layout/cms-banner';
 
@@ -24,7 +24,7 @@ export const HOME_HEADINGS: Record<HomeCmsSection['type'], string> = {
   latest: 'Latest job openings', featured: 'Featured opportunities', closing_soon: 'Closing soon', most_viewed: 'Most viewed jobs',
   highest_paying: 'Highest paying jobs', hiring_drives: 'Hiring drives and walk-ins', freshers: 'Fresher jobs', internships: 'Internship jobs',
   experienced: 'Experienced jobs', remote: 'Remote jobs', government: 'Government jobs', categories: 'Popular categories',
-  cities: 'Popular locations', companies: 'Top companies', employer: 'Hiring with JobSetu', skills: 'Popular skills',
+  cities: 'Popular locations', companies: 'Top companies', employer: 'Hiring with DharamAiTech', skills: 'Popular skills',
   hiring_updates: 'Hiring updates', articles: 'Articles', newsletter: 'Newsletter', whatsapp: 'WhatsApp community', telegram: 'Telegram community',
   promotion: 'Promotions',
 };
@@ -94,10 +94,11 @@ function Editorial({ section }: { section: HomeCmsSection }) {
 }
 
 function Community({ type }: { type: 'whatsapp' | 'telegram' }) {
-  const settings = useSiteSettings().data;
-  const footer = footerCmsSchema.safeParse(settings?.['cms.footer']).data;
-  const href = footer ? footer[type] : settings?.[`community.${type}_url`];
-  return typeof href === 'string' && /^https:\/\//i.test(href) ? <Button asChild variant="outline"><CmsLink href={href}>Join on {type === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</CmsLink></Button> : null;
+  const link = useSocialMedia()?.links.find((link) => link.platform === type);
+  if (!link?.url || (!link.mobile && !link.desktop)) return null;
+  return <div className={!link.mobile ? 'hidden min-[1024px]:block' : !link.desktop ? 'min-[1024px]:hidden' : undefined}>
+    <SocialProfileLink link={link} />
+  </div>;
 }
 
 function SectionBody({ section }: { section: HomeCmsSection }) {

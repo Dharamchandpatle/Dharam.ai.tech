@@ -1,7 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "functions": { "api/document.ts": { "includeFiles": "dist/index.html" } },
+  "rewrites": [
+    { "source": "/", "destination": "/api/document?route=" },
+    { "source": "/:section(jobs|companies|articles|hiring-updates|pages)/:rest*", "destination": "/api/document?route=:section/:rest*" },
+    { "source": "/:route(about|contact|faq|advertise|privacy-policy|terms-of-service|disclaimer|editorial-policy|employer-information|cookie-policy|robots.txt|sitemap.xml)", "destination": "/api/document?route=:route" },
+    { "source": "/api/v1/seo/sitemap.xml", "destination": "/api/document?route=api/v1/seo/sitemap.xml" },
+    { "source": "/api/v1/seo/sitemaps/:kind", "destination": "/api/document?route=api/v1/seo/sitemaps/:kind" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
   "headers": [
+    { "source": "/:section(admin|dashboard|employer|account|login|register|forgot-password|reset-password|verify-email|alerts|newsletter|report-job)/:rest*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     {
       "source": "/assets/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]

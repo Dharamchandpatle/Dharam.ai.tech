@@ -50,7 +50,8 @@ export function isPublicIp(address: string): boolean {
     if (/^fe[89ab]/.test(bare)) return false; // fe80::/10 link-local
     if (/^ff/.test(bare)) return false; // ff00::/8 multicast
     if (/^2001:db8:/.test(bare)) return false; // documentation
-    return true;
+    // Accept globally routable unicast only. Exclude transition mechanisms with embedded addresses.
+    return /^[23][0-9a-f]{3}:/.test(bare) && !/^(2002:|2001:0*:|2001::)/.test(bare);
   }
   return false;
 }

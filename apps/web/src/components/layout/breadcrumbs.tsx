@@ -1,3 +1,5 @@
+import { brandingCmsSchema } from '@jobsetu/shared';
+import { useSiteSettings } from '@/hooks/use-site-settings';
 import { ChevronRightIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -10,7 +12,8 @@ export interface Crumb {
 
 /** Trail from Home to the current page. Always starts at Home, so every page has a way back. */
 export function Breadcrumbs({ items, className }: { items: Crumb[]; className?: string }) {
-  const trail: Crumb[] = [{ label: 'Home', to: '/' }, ...items];
+  const brand = brandingCmsSchema.safeParse(useSiteSettings().data?.['cms.branding']).data;
+  const trail: Crumb[] = [{ label: brand?.homeBreadcrumb || 'Home', to: '/' }, ...items];
   return (
     <nav aria-label="Breadcrumb" className={cn('min-w-0', className)}>
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">

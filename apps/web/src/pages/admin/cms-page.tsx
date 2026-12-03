@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BANNER_PLACEMENTS, BRAND, HOME_SECTIONS, LEGAL_CMS_PAGES, STATIC_CMS_PAGES, bannerCmsSchema, brandingCmsSchema, cmsKeySchema,
-  footerCmsSchema, homeCmsSchema, navigationCmsSchema, preferencesCmsSchema, siteHeroSchema, siteNavigationSchema, siteSectionsSchema, staticPageCmsSchema,
+  cmsHttps, footerCmsSchema, homeCmsSchema, SOCIAL_PLATFORMS, socialMediaCmsSchema, type SocialPlatform, navigationCmsSchema, preferencesCmsSchema, siteHeroSchema, siteNavigationSchema, siteSectionsSchema, staticPageCmsSchema,
   type CmsAction, type CmsDocument, type CmsKey, type CmsOverview, type StaticCmsKey } from '@jobsetu/shared';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { humanize, MutationFeedback, QueryContent } from '@/components/admin/admin-data';
-import { BannerFields, BrandingFields, FooterFields, HomeFields, NavigationFields, PreferencesFields, StaticFields, newHomeSection } from '@/components/admin/cms-fields';
+import { BannerFields, BrandingFields, FooterFields, HomeFields, NavigationFields, PreferencesFields, SocialMediaFields, StaticFields, newHomeSection } from '@/components/admin/cms-fields';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { CmsRichText } from '@/components/common/cms-content';
 import { EmptyState } from '@/components/common/states';
@@ -19,18 +19,19 @@ import { Select } from '@/components/ui/form-controls';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { SITE_SETTINGS_KEY, useSiteSettings } from '@/hooks/use-site-settings';
 import { formatDate } from '@/lib/format';
+import { mediaUrl } from '@/lib/media';
 import { HomeDraftPreview } from '@/pages/home-page';
 import { apiRequest } from '@/services/api-client';
 
-const labels: Partial<Record<CmsKey, string>> = { home: 'Homepage Builder', navigation: 'Navigation', footer: 'Footer', branding: 'Website Branding', banners: 'Banners and Promotions', preferences: 'Website Defaults', ...STATIC_CMS_PAGES };
-const top = ['home', 'banners', 'navigation', 'footer', 'branding', 'preferences'] as const;
+const labels: Partial<Record<CmsKey, string>> = { home: 'Homepage Builder', navigation: 'Navigation', footer: 'Footer', branding: 'Website Branding', 'social-media': 'Social Media Settings', banners: 'Banners and Promotions', preferences: 'Website Defaults', ...STATIC_CMS_PAGES };
+const top = ['home', 'banners', 'navigation', 'footer', 'branding', 'social-media', 'preferences'] as const;
 const labelFor = (key: CmsKey) => labels[key] ?? key;
 const overviewKey = ['admin', 'cms', 'overview'];
 const cmsPath = (key: CmsKey) => `/api/v1/admin/cms/${key}`;
 const control = 'rounded-lg border bg-card p-4';
 
 export function CmsOverviewPage() {
-  const { can } = useAdminPerms();
+  const { can, roleSlug } = useAdminPerms();
   const result = useQuery({ queryKey: overviewKey, queryFn: async () => (await apiRequest<CmsOverview>('/api/v1/admin/cms/overview')).data });
   const data = result.data;
   return <>
@@ -39,7 +40,7 @@ export function CmsOverviewPage() {
       <Button variant="outline" asChild><Link to="/admin/articles">Manage articles</Link></Button>
     </>} />
     {can('setting:read') && <nav aria-label="CMS modules" className="mb-4 flex flex-wrap gap-2">
-      {top.map((key) => <Button key={key} variant="outline" asChild><Link to={`/admin/content/edit/${key}`}>{labelFor(key)}</Link></Button>)}
+      {top.filter((key) => key !== 'social-media' || roleSlug === 'super_admin').map((key) => <Button key={key} variant="outline" asChild><Link to={`/admin/content/edit/${key}`}>{labelFor(key)}</Link></Button>)}
       <Button variant="outline" asChild><Link to="/admin/content/pages">Static pages</Link></Button>
     </nav>}
     <QueryContent query={result}>{data && <div className="space-y-5">
@@ -59,14 +60,14 @@ export function CmsOverviewPage() {
       </div>
       {!!data.site?.bannerPerformance.length && <Card className="space-y-2 p-4"><h2 className="font-semibold">Banner engagement</h2>
         <ul className="divide-y text-sm">{data.site.bannerPerformance.map((row) => <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2">
-          <span className="break-words">{row.title}</span><span>{row.impressions} impressions · {row.clicks} clicks</span>
+          <span className="break-words">{row.title}</span><span>{row.impressions} impressions · {row.clicks} clicks · {row.landings ?? 0} campaign visits · {row.referrals ?? 0} referral visits</span>
         </li>)}</ul>
       </Card>}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="min-w-0 space-y-3 p-4"><h2 className="font-semibold">Recent edits</h2>
           {data.recent.length || data.site?.edited.length ? <ul className="space-y-2 text-sm">
             {data.recent.map((row) => <li key={row.id}><Link to={`/admin/articles/${row.id}`} className="break-words underline">{row.title}</Link> · {formatDate(row.updatedAt)}</li>)}
-            {data.site?.edited.map((row) => <li key={row.key}><Link to={`/admin/content/edit/${row.key}`} className="break-words underline">{labelFor(row.key)}</Link> · {formatDate(row.at)}</li>)}
+            {data.site?.edited.filter((row) => row.key !== 'social-media' || roleSlug === 'super_admin').map((row) => <li key={row.key}><Link to={`/admin/content/edit/${row.key}`} className="break-words underline">{labelFor(row.key)}</Link> · {formatDate(row.at)}</li>)}
           </ul> : <p className="text-sm text-muted-foreground">No content yet.</p>}
         </Card>
         <Card className="space-y-3 p-4"><h2 className="font-semibold">Article opens in the last 30 days</h2>
@@ -122,16 +123,26 @@ function initialValue(key: CmsKey, settings?: Record<string, unknown>): unknown 
     };
   }
   if (key === 'branding') return {
-    name: BRAND.name, tagline: BRAND.tagline, description: BRAND.description, logo: null, darkLogo: null, favicon: null, primary: null, secondary: null,
+    name: BRAND.name, tagline: BRAND.tagline, description: BRAND.description, logo: null, darkLogo: null, mobileLogo: null, favicon: null, primary: null, secondary: null,
     contact: '', supportEmail: null, metaTitle: '', metaDescription: '', socialImage: null,
   };
+  if (key === 'social-media') {
+    const footer = footerCmsSchema.safeParse(settings?.['cms.footer']).data;
+    return { floatingEnabled: true, position: 'right', defaultExpanded: true, desktop: true, mobile: true,
+      links: (Object.keys(SOCIAL_PLATFORMS) as SocialPlatform[]).map((platform, order) => {
+        const legacy = platform === 'whatsapp' || platform === 'telegram'
+          ? footer?.[platform] || settings?.['community.' + platform + '_url'] : undefined;
+        return { platform, name: SOCIAL_PLATFORMS[platform], url: cmsHttps.safeParse(legacy).data ?? null, enabled: false,
+          order, tooltip: '', openInNewTab: true, desktop: true, mobile: true, footer: true, floating: true };
+      }) };
+  }
   if (key === 'banners') return { items: [] };
   if (key === 'preferences') return { timezone: 'Asia/Kolkata', pageSize: 20, defaultExpiryDays: null,
     features: { newsletter: true, promotions: true, websiteAnalytics: true } };
   return { title: STATIC_CMS_PAGES[key], description: '', content: '', metaTitle: '', metaDescription: '', ownerReviewed: false };
 }
 
-const schemas = { home: homeCmsSchema, navigation: navigationCmsSchema, footer: footerCmsSchema, branding: brandingCmsSchema, banners: bannerCmsSchema, preferences: preferencesCmsSchema };
+const schemas = { home: homeCmsSchema, navigation: navigationCmsSchema, footer: footerCmsSchema, branding: brandingCmsSchema, 'social-media': socialMediaCmsSchema, banners: bannerCmsSchema, preferences: preferencesCmsSchema };
 type PreviewSize = 'desktop' | 'tablet' | 'mobile';
 const sizeWidths: Record<PreviewSize, number> = { mobile: 390, tablet: 768, desktop: 1280 };
 
@@ -140,6 +151,7 @@ function Fields({ section, value, change }: { section: CmsKey; value: unknown; c
   if (section === 'navigation') return <NavigationFields value={value as ReturnType<typeof navigationCmsSchema.parse>} onChange={change} />;
   if (section === 'footer') return <FooterFields value={value as ReturnType<typeof footerCmsSchema.parse>} onChange={change} />;
   if (section === 'branding') return <BrandingFields value={value as ReturnType<typeof brandingCmsSchema.parse>} onChange={change} />;
+  if (section === 'social-media') return <SocialMediaFields value={value as ReturnType<typeof socialMediaCmsSchema.parse>} onChange={change} />;
   if (section === 'banners') return <BannerFields value={value as ReturnType<typeof bannerCmsSchema.parse>} onChange={change} />;
   if (section === 'preferences') return <PreferencesFields value={value as ReturnType<typeof preferencesCmsSchema.parse>} onChange={change} />;
   return <StaticFields legal={LEGAL_CMS_PAGES.includes(section)} value={value as ReturnType<typeof staticPageCmsSchema.parse>} onChange={change} />;
@@ -161,8 +173,22 @@ function Preview({ section, value, size }: { section: CmsKey; value: unknown; si
     })}</div>;
   } else if (section === 'branding') {
     const config = brandingCmsSchema.parse(result.data);
-    body = <><h2 className="text-lg font-semibold">{config.name || BRAND.name}</h2><p>{config.tagline}</p><p>{config.description}</p>
+    const logo = size === 'mobile' ? config.mobileLogo || config.logo : config.logo;
+    const dark = size !== 'mobile' || !config.mobileLogo ? config.darkLogo : null;
+    body = <><div className="flex items-center gap-3">
+      {logo && <img src={mediaUrl(logo)} alt="" className={dark ? 'size-10 object-contain dark:hidden' : 'size-10 object-contain'} />}
+      {dark && <img src={mediaUrl(dark)} alt="" className="hidden size-10 object-contain dark:block" />}
+      <h2 className="break-words text-lg font-semibold">{config.name || BRAND.name}</h2>
+      </div><p>{config.tagline}</p><p>{config.description}</p>
       <div className="flex gap-2">{[config.primary, config.secondary].map((color, index) => color && <span key={index} className="size-7 rounded-md border" style={{ backgroundColor: color }} aria-label={color} />)}</div></>;
+  } else if (section === 'social-media') {
+    const config = socialMediaCmsSchema.parse(result.data);
+    const device = size === 'mobile' ? 'mobile' : 'desktop';
+    const visible = config.links.filter((link) => link.enabled && link.url && link[device]).sort((a, b) => a.order - b.order);
+    const floating = config.floatingEnabled && config[device] ? visible.filter((link) => link.floating) : [];
+    const footer = visible.filter((link) => link.footer);
+    body = <><p>Floating sidebar: {floating.map((link) => link.name).join(', ') || 'No visible links'}</p>
+      <p>Footer: {footer.map((link) => link.name).join(', ') || 'No visible links'}</p></>;
   } else if (section === 'footer') {
     const config = footerCmsSchema.parse(result.data);
     body = <><p>{config.description || BRAND.description}</p><div className="grid gap-3 sm:grid-cols-2">{config.groups.map((group, index) =>
@@ -177,6 +203,9 @@ function Preview({ section, value, size }: { section: CmsKey; value: unknown; si
 
 export function CmsEditorPage() {
   const section = cmsKeySchema.safeParse(useParams().key).data;
+  const { roleSlug, loading } = useAdminPerms();
+  if (section === 'social-media' && loading) return null;
+  if (section === 'social-media' && roleSlug !== 'super_admin') return <EmptyState title="Super Admin access required" />;
   return section ? <CmsEditor key={section} section={section} /> : <EmptyState title="CMS document not found" />;
 }
 
@@ -184,8 +213,18 @@ function CmsEditor({ section }: { section: CmsKey }) {
   const key = ['admin', 'cms', section];
   const data = useQuery({ queryKey: key, queryFn: async () => (await apiRequest<CmsDocument>(cmsPath(section))).data });
   const publicSettings = useSiteSettings();
+  const stored = data.data?.draft ?? data.data?.live;
+  const defaults = initialValue(section, publicSettings.data);
+  let initial = stored ?? defaults;
+  if (section === 'social-media') {
+    const saved = socialMediaCmsSchema.safeParse(stored).data;
+    const fallback = socialMediaCmsSchema.parse(defaults);
+    if (saved) initial = { ...saved, links: fallback.links.map((profile) =>
+      saved.links.find((link) => link.platform === profile.platform) ?? profile) };
+  }
+  if (section === 'branding') initial = brandingCmsSchema.safeParse(initial).data ?? defaults;
   return <QueryContent query={data}>{data.data && <QueryContent query={publicSettings}><DocumentForm key={data.data.version} document={data.data}
-    initial={data.data.draft ?? data.data.live ?? initialValue(section, publicSettings.data)} /></QueryContent>}</QueryContent>;
+    initial={initial} /></QueryContent>}</QueryContent>;
 }
 
 function DocumentForm({ document, initial }: { document: CmsDocument; initial: unknown }) {
@@ -216,7 +255,7 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
       {document.publishedAt && <span className="text-sm text-muted-foreground">Live since {formatDate(document.publishedAt)}</span>}
       {dirty && <span className="text-sm text-muted-foreground">Unsaved edits</span>}
     </div>
-    {legal && <p className="mb-4 rounded-lg border p-3 text-sm">Owner review is required before publishing policy text. JobSetu’s existing copy stays live until you publish a revision.</p>}
+    {legal && <p className="mb-4 rounded-lg border p-3 text-sm">Owner review is required before publishing policy text. DharamAiTech’s existing copy stays live until you publish a revision.</p>}
     <div className="mb-4 flex flex-wrap items-center gap-2">
       {key !== 'preferences' && <label className="flex items-center gap-2 text-sm">Preview<Select aria-label="Preview device" value={preview} className="w-auto" onChange={(event) => setPreview(event.target.value as PreviewSize | '')}>
         <option value="">Off</option><option value="desktop">Desktop</option><option value="tablet">Tablet</option><option value="mobile">Mobile</option>

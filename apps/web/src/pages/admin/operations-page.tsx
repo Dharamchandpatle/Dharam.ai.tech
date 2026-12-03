@@ -66,6 +66,7 @@ export function IntegrationsPage() {
   const config = useQuery({ queryKey: ['admin', 'integration-status'], queryFn: () => api.read<{
     googleSignIn: boolean; emailTransport: string; secureCookies: boolean; accessLifetime: string; refreshLifetime: string; lockoutAttempts: number; lockoutMinutes: number;
     jobSeekerRegistration: boolean; employerRegistration: boolean; verifiedWorkspace: boolean; staffJobReview: boolean; approvedEmployerSubmissions: boolean;
+    providers: Record<string, { configured: boolean; active?: boolean }>;
   }>('/system/integrations') });
   return <>
     <PageHeader title={section === 'auth' ? 'Authentication settings' : section === 'email' ? 'Email settings' : 'Integrations'} description="Current deployment configuration. Credential values are managed on the API host." />
@@ -90,6 +91,12 @@ export function IntegrationsPage() {
           {can('audit_log:read') && <Button asChild variant="outline" size="sm"><Link to="/admin/email-logs">Email logs</Link></Button>}
           {can('notification:read') && <Button asChild variant="outline" size="sm"><Link to="/admin/notifications">Delivery queue</Link></Button>}
         </div>
+      </Card>}
+      {!section && <Card className="space-y-3 p-5"><h2 className="font-semibold">Provider configuration</h2>
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(config.data.providers).map(([name, provider]) => <div key={name}><dt className="text-muted-foreground">{humanize(name)}</dt><dd>{provider.configured ? provider.active === false ? 'Configured, inactive' : 'Configured' : 'Not configured'}</dd></div>)}
+          <div><dt className="text-muted-foreground">Google Analytics</dt><dd>{import.meta.env.VITE_GA_MEASUREMENT_ID ? 'Configured in this web build' : 'Not configured in this web build'}</dd></div>
+          <div><dt className="text-muted-foreground">Search Console verification</dt><dd>{import.meta.env.VITE_GOOGLE_SITE_VERIFICATION ? 'Configured in this web build' : 'Not configured in this web build'}</dd></div>
+        </dl>
       </Card>}
     </div>}</QueryContent>
   </>;

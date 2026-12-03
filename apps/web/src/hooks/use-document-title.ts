@@ -1,3 +1,4 @@
+import { hasSearchHead } from '../lib/search-head';
 import { useEffect } from 'react';
 import { BRAND, brandingCmsSchema } from '@jobsetu/shared';
 import { useSiteSettings } from './use-site-settings';
@@ -23,10 +24,12 @@ export function useDocumentTitle(title?: string, description?: string) {
   const defaultTitle = brand?.metaTitle || `${name} — ${tagline}`;
   const defaultDescription = brand?.metaDescription || brand?.description || BRAND.description;
   useEffect(() => {
+    if (hasSearchHead()) return;
     document.title = title ? `${title} | ${name}` : defaultTitle;
   }, [title, name, defaultTitle]);
 
   useEffect(() => {
+    if (hasSearchHead()) return;
     setMetaDescription(description ?? defaultDescription);
   }, [description, defaultDescription]);
 }

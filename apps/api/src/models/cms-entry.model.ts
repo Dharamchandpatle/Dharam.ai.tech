@@ -24,5 +24,6 @@ const bannerMetric = new Schema({
   _id: { type: String, required: true },
   impressions: { type: Number, default: 0 },
   clicks: { type: Number, default: 0 },
+  landings: { type: Number, default: 0 }, referrals: { type: Number, default: 0 },
 }, { versionKey: false });
 export const CmsBannerMetric = model('CmsBannerMetric', bannerMetric);

@@ -1,3 +1,5 @@
+export * from './structured-data';
+export * from './permissions';
 export * from './constants/brand';
 export * from './constants/enums';
 export * from './constants/errors';

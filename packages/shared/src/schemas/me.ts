@@ -145,7 +145,7 @@ const applicationFields = {
 };
 
 export const applicationCreateSchema = z.object({
-  /** Optional link to a JobSetu job; title/company are prefilled from it when omitted. */
+  /** Optional link to a DharamAiTech job; title/company are prefilled from it when omitted. */
   jobSlug: slugSchema.optional(),
   ...applicationFields,
   jobTitle: applicationFields.jobTitle.optional(),

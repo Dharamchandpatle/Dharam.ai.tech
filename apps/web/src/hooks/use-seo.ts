@@ -1,3 +1,4 @@
+import { hasSearchHead } from '../lib/search-head';
 import { useEffect } from 'react';
 import { BRAND, brandingCmsSchema } from '@jobsetu/shared';
 import { useSiteSettings } from './use-site-settings';
@@ -62,6 +63,7 @@ export function useSeo({ canonicalPath, canonicalUrl, jsonLd, robots = 'index', 
   const siteName = brand?.name || BRAND.name;
   const socialImage = ogImage || (brand?.socialImage ? mediaUrl(brand.socialImage) : null);
   useEffect(() => {
+    if (hasSearchHead()) return;
     const href = canonicalUrl ?? (canonicalPath ? `${window.location.origin}${canonicalPath}` : null);
     if (!href) return;
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -79,7 +81,8 @@ export function useSeo({ canonicalPath, canonicalUrl, jsonLd, robots = 'index', 
   }, [canonicalPath, canonicalUrl]);
 
   useEffect(() => {
-    const undo = [upsertMeta('name', 'robots', robots === 'noindex' ? 'noindex, follow' : 'index, follow')];
+    if (hasSearchHead()) return;
+    const undo = [upsertMeta('name', 'robots', 'noindex, follow')];
     if (description !== undefined) {
       const text = snippet(description);
       if (text) undo.push(upsertMeta('name', 'description', text));
@@ -105,6 +108,7 @@ export function useSeo({ canonicalPath, canonicalUrl, jsonLd, robots = 'index', 
   }, [canonicalPath, canonicalUrl, robots, description, title, ogType, siteName, socialImage]);
 
   useEffect(() => {
+    if (hasSearchHead()) return;
     const created: HTMLScriptElement[] = [];
     (jsonLd ?? []).forEach((data, i) => {
       const script = document.createElement('script');

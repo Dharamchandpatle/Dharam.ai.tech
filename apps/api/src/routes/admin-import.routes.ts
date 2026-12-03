@@ -19,20 +19,21 @@ importRouter.get('/sources', requirePermission('import:read'), adminImportContro
 importRouter.post('/sources', requirePermission('import:update'), adminImportController.createSource);
 importRouter.get('/sources/:id', requirePermission('import:read'), validate({ params: idParams }), adminImportController.getSource);
 importRouter.patch('/sources/:id', requirePermission('import:update'), validate({ params: idParams }), adminImportController.updateSource);
-importRouter.post('/sources/:id/test', requirePermission('import:update'), validate({ params: idParams }), adminImportController.testSource);
-importRouter.post('/sources/:id/run', requirePermission('import:update'), validate({ params: idParams }), adminImportController.runSource);
+importRouter.post('/sources/:id/test', requirePermission('import:import'), validate({ params: idParams }), adminImportController.testSource);
+importRouter.post('/sources/:id/run', requirePermission('import:import'), validate({ params: idParams }), adminImportController.runSource);
 
 importRouter.get('/runs', requirePermission('import:read'), adminImportController.listRuns);
 importRouter.get('/runs/:id/errors.csv', requirePermission('import:read'), validate({ params: idParams }), adminImportController.runErrors);
 
 importRouter.get('/staged', requirePermission('import:read'), adminImportController.listStaged);
 // Bulk is registered before the :id routes so "bulk" is not read as an id.
-importRouter.post('/staged/bulk', requirePermission('import:approve'), adminImportController.bulk);
+importRouter.post('/staged/bulk', (req, res, next) => requirePermission(req.body?.action === 'reject' ? 'import:reject' : 'import:approve')(req, res, next), adminImportController.bulk);
+importRouter.post('/staged/:id/retry', requirePermission('import:import'), validate({ params: idParams }), adminImportController.retryRow);
 importRouter.post('/staged/:id/approve', requirePermission('import:approve'), validate({ params: idParams }), adminImportController.approve);
-importRouter.post('/staged/:id/reject', requirePermission('import:approve'), validate({ params: idParams }), adminImportController.reject);
+importRouter.post('/staged/:id/reject', requirePermission('import:reject'), validate({ params: idParams }), adminImportController.reject);
 
-importRouter.post('/upload/preview', requirePermission('import:update'), adminImportController.uploadPreview);
-importRouter.post('/upload/commit', requirePermission('import:update'), adminImportController.uploadCommit);
+importRouter.post('/upload/preview', requirePermission('import:import'), adminImportController.uploadPreview);
+importRouter.post('/upload/commit', requirePermission('import:import'), adminImportController.uploadCommit);
 importRouter.get('/template.csv', requirePermission('import:read'), adminImportController.template);
 
 importRouter.get('/health', requirePermission('import:read'), adminImportController.health);

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { AdminPagination, useAdminFilters } from '@/components/admin/admin-data';
 import { EmptyState, ErrorState } from '@/components/common/states';
@@ -183,6 +183,8 @@ function Reports({ targetType }: { targetType: string }) {
   const qc = useQueryClient();
   const { can } = useAdminPerms();
   const { page, setFilter } = useAdminFilters();
+  const summary = useQuery({ queryKey: ['admin','reports','summary'], queryFn: adminService.reportSummary });
+  const moderators = useQuery({ queryKey: ['admin','moderators'], queryFn: adminService.reportModerators, enabled: can('report:update') });
   const [status, setStatus] = useState<Report['status'] | ''>('open');
   const list = useQuery({
     queryKey: ['admin', 'reports', status, targetType, page],
@@ -192,6 +194,7 @@ function Reports({ targetType }: { targetType: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
+        {summary.data && <dl className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">{['open','investigating','resolved','dismissed'].map(key => <div className="rounded-lg border p-3" key={key}><dt className="capitalize">{key}</dt><dd className="font-semibold">{summary.data[key] ?? 0}</dd></div>)}</dl>}
         <label htmlFor="rep-status" className="text-sm text-muted-foreground">Show</label>
         <Select id="rep-status" className="w-auto" value={status} onChange={(e) => { setStatus(e.target.value as Report['status'] | ''); setFilter('page', ''); }}>
           <option value="open">Open</option>
@@ -218,11 +221,14 @@ function Reports({ targetType }: { targetType: string }) {
                   </div>
                   <Badge variant="outline">{r.status}</Badge>
                 </div>
+                {r.target?.slug && <Link className="text-sm text-primary underline" to={'/' + ({ Job: 'jobs', Company: 'companies', Article: 'articles' }[r.targetType]) + '/' + r.target.slug}>View reported page</Link>}
+                {r.assigneeName && <p className="text-sm">Assigned to {r.assigneeName}</p>}
+                {!!r.history?.length && <details className="text-sm"><summary>Report history</summary><ol>{r.history.map((event,i) => <li className="py-1" key={i}>{formatDate(event.at)} · {event.action.replaceAll('_',' ')} · {event.status}{event.note && ' · ' + event.note}</li>)}</ol></details>}
                 {r.details && <p className="whitespace-pre-line text-sm">{r.details}</p>}
                 {r.resolutionNote && <p className="rounded-md bg-secondary/60 px-3 py-2 text-sm">Resolution: {r.resolutionNote}</p>}
                 {can('report:update') && (r.status === 'open' || r.status === 'investigating') && (
                   <ReportTriage
-                    report={r}
+                    report={r} moderators={moderators.data ?? []}
                     onDone={(msg) => {
                       setNotice(msg);
                       void qc.invalidateQueries({ queryKey: ['admin', 'reports'] });
@@ -241,13 +247,15 @@ function Reports({ targetType }: { targetType: string }) {
   );
 }
 
-function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string) => void }) {
+function ReportTriage({ report, moderators, onDone }: { report: Report; moderators: { id: string; name: string }[]; onDone: (msg: string) => void }) {
   const { can } = useAdminPerms();
   const [note, setNote] = useState('');
   const [close, setClose] = useState(false);
+  const [archive, setArchive] = useState(false);
+  const [assignee, setAssignee] = useState('');
   const [error, setError] = useState<string | null>(null);
   const act = useMutation({
-    mutationFn: (body: { status: Report['status']; resolutionNote?: string; closeListing?: boolean }) => adminService.triageReport(report.id, body),
+    mutationFn: (body: Parameters<typeof adminService.triageReport>[1]) => adminService.triageReport(report.id, body),
     onSuccess: (_r, body) => onDone(body.status === 'investigating' ? 'Marked as being investigated.' : body.status === 'resolved' ? 'Report resolved.' : 'Report dismissed.'),
     onError: (err) => setError(err instanceof ApiRequestError ? err.message : 'The report could not be updated.'),
   });
@@ -255,6 +263,8 @@ function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string
   return (
     <div className="space-y-3 border-t border-border pt-3">
       <div className="flex flex-wrap gap-2">
+        <Select aria-label="Moderator" className="w-auto" value={assignee} onChange={e => setAssignee(e.target.value)}><option value="">Choose moderator</option>{moderators.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
+        <Button size="sm" variant="outline" disabled={!assignee || act.isPending} onClick={() => act.mutate({ status: 'investigating', assignee })}>Assign</Button>
         {report.status === 'open' && (
           <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ status: 'investigating' })}>
             Mark as investigating
@@ -265,7 +275,9 @@ function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string
         <label htmlFor={`rn-${report.id}`} className="sr-only">Resolution note</label>
         <Input id={`rn-${report.id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Resolution note (required to resolve or dismiss)" />
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={act.isPending || note.trim().length === 0} onClick={() => act.mutate({ status: 'resolved', resolutionNote: note.trim(), closeListing: close })}>
+          <Button size="sm" variant="outline" disabled={act.isPending || !note.trim()} onClick={() => act.mutate({ status: 'investigating', internalNote: note.trim() })}>Add internal note</Button>
+          <Button size="sm" variant="outline" disabled={act.isPending || note.trim().length < 5} onClick={() => { if (window.confirm('Send this correction request to the company owner or staff author?')) act.mutate({ status: 'investigating', correction: note.trim() }); }}>Request correction</Button>
+          <Button size="sm" disabled={act.isPending || note.trim().length === 0} onClick={() => act.mutate({ status: 'resolved', resolutionNote: note.trim(), closeListing: close, archiveArticle: archive })}>
             Resolve
           </Button>
           <Button size="sm" variant="ghost" disabled={act.isPending || note.trim().length === 0} onClick={() => act.mutate({ status: 'dismissed', resolutionNote: note.trim() })}>
@@ -273,6 +285,7 @@ function ReportTriage({ report, onDone }: { report: Report; onDone: (msg: string
           </Button>
         </div>
       </div>
+      {report.targetType === 'Article' && can('article:publish') && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={archive} onChange={e => setArchive(e.target.checked)} />Archive the article on resolution</label>}
       {isJob && (
         <label className="inline-flex items-center gap-2 text-sm">
           <input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} className="size-4 accent-primary" />

@@ -17,7 +17,7 @@ const SUGGESTIONS = [
 ];
 
 export default function NotFoundPage() {
-  useDocumentTitle('Page not found', 'The page you were looking for does not exist on JobSetu.');
+  useDocumentTitle('Page not found', 'The page you were looking for does not exist on DharamAiTech.');
   const { setOpen } = useGlobalSearch();
   return (
     <PageContainer width="prose" className="py-20 text-center">
@@ -28,7 +28,7 @@ export default function NotFoundPage() {
       <p className="mt-3 text-muted-foreground">The link may be broken or the page may have moved. Try a search or one of these pages.</p>
       <div className="mt-6 flex justify-center">
         <Button onClick={() => setOpen(true)}>
-          <SearchIcon /> Search JobSetu
+          <SearchIcon /> Search DharamAiTech
         </Button>
       </div>
       <ul className="mt-8 flex flex-wrap justify-center gap-2">

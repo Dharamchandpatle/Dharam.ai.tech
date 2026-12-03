@@ -57,7 +57,7 @@ export const newsletterService = {
         heading: `${BRAND.name} weekly jobs digest`, intro: 'Recent openings with applications still open.', items,
         cta: { label: 'Browse all jobs', url: `${env.WEB_APP_URL}/jobs` },
         unsubscribeUrl: `${env.WEB_APP_URL}/newsletter/unsubscribe?token=${encodeURIComponent(token)}`,
-        reason: 'You subscribed to the weekly jobs digest in your JobSetu account.',
+        reason: 'You subscribed to the weekly jobs digest in your DharamAiTech account.',
       });
       const result = await enqueue({ key: `newsletter:${weekStart}:${_id}`, recipient: _id, recipientModel: 'User', category: 'newsletter', message, now });
       if (result.status === 'queued') queued++;

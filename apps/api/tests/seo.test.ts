@@ -1,11 +1,14 @@
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
+import { publicResponse } from '../../web/server/public-document';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Types } from 'mongoose';
 import { ARTICLE_CATEGORIES } from '@jobsetu/shared';
 import { createApp } from '../src/app';
 import { seedDatabase } from '../src/db/seed';
 import { syncRbac } from '../src/db/rbac';
-import { Admin, Article, Category, Company, Job, Location, Role, SlugRedirect, SystemSetting, User } from '../src/models';
+import { Admin, Article, Category, CmsEntry, Company, Job, Location, Role, SlugRedirect, SystemSetting, User } from '../src/models';
 import { clearSitemapCache } from '../src/services/seo/sitemap';
 import { recordSlugChange } from '../src/services/seo/redirects';
 import { xmlEscape } from '../src/services/seo/shared';
@@ -205,6 +208,83 @@ describe('article sitemap and scheduled publication', () => {
   });
 });
 
+describe('per-page search settings', () => {
+  it('protects editing, updates the rendered head and restores sitemap membership after removal', async () => {
+    const path = '/jobs';
+    const api = '/api/v1/admin/seo/pages';
+    const input = { path, title: 'Editorial job directory', description: 'Current vacancies', socialTitle: 'Jobs to share', noindex: true };
+    await request(app).post(api).set('Origin', WEB).set('Cookie', analystCookie).send(input).expect(403);
+    await request(app).post(api).set('Origin', WEB).set('Cookie', superCookie).send({ ...input, path: '/admin' }).expect(404);
+    await request(app).post(api).set('Origin', WEB).set('Cookie', superCookie).send(input).expect(200);
+    const doc = await request(app).get('/api/v1/seo/document').query({ path }).expect(200);
+    expect(doc.body.data).toMatchObject({ title: input.title, socialTitle: input.socialTitle, index: false });
+    expect(await sitemapUrls('static')).not.toContain(WEB + path);
+    await request(app).delete(api).query({ path }).set('Origin', WEB).set('Cookie', superCookie).expect(204);
+    expect(await sitemapUrls('static')).toContain(WEB + path);
+  });
+});
+
+describe('listing metadata report', () => {
+  it('reports live duplicate job titles and company profiles without descriptions', async () => {
+    await makeJob({ slug: 'repeated-title-one', title: 'Repeated SEO role' });
+    await makeJob({ slug: 'repeated-title-two', title: 'Repeated SEO role' });
+    const sparse = await Company.create({ name: 'Sparse SEO Co', slug: 'sparse-seo-co', type: 'private' } as never);
+    await makeJob({ slug: 'sparse-seo-job', company: idOf(sparse), companyName: 'Sparse SEO Co' });
+    const report = await request(app).get('/api/v1/admin/seo/overview').set('Cookie', superCookie).expect(200);
+    const metadata = report.body.data.listingMetadata;
+    expect(metadata.missingDescriptionSample).toEqual(expect.arrayContaining([expect.objectContaining({ slug: 'sparse-seo-co' })]));
+    expect(metadata.duplicateTitleGroups).toEqual(expect.arrayContaining([expect.objectContaining({ slugs: expect.arrayContaining(['repeated-title-one', 'repeated-title-two']) })]));
+  });
+});
+
+describe('managed destination report', () => {
+  it('identifies a published CMS link to an unavailable managed page', async () => {
+    const navigation = await CmsEntry.create({ key: 'navigation', state: 'published', version: 1,
+      live: { items: [{ label: 'Employer information', url: '/employer-information' }] } });
+    try {
+      const report = await request(app).get('/api/v1/admin/seo/overview').set('Cookie', superCookie).expect(200);
+      expect(report.body.data.brokenInternalLinks).toMatchObject({ count: 1, sample: ['/employer-information'] });
+    } finally {
+      await CmsEntry.deleteOne({ _id: navigation._id });
+    }
+  });
+});
+
+describe('public HTML without JavaScript', () => {
+  it('serves listing text, canonical and structured data, preserves status codes and never counts a document read as a visitor', async () => {
+    const shell = '<html><head><title>Shell</title></head><body><div id="root"></div></body></html>';
+    const live = await makeJob({ slug: 'crawlable-role', title: 'Engineer & designer' });
+    await makeJob({ slug: 'hidden-role', status: 'draft' });
+    await makeJob({ slug: 'finished-role', lastDateToApply: past(5) });
+    await recordSlugChange('job', 'old-crawlable-role', 'crawlable-role');
+    const server = app.listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+      const doc = (slug: string) => publicResponse('/jobs/' + slug,origin,shell);
+      const livePage = await doc('crawlable-role');
+      expect(livePage.status).toBe(200);
+      const html = await livePage.text();
+      expect(html).toContain('<h1>Engineer &amp; designer</h1>');
+      expect(html).toContain('rel="canonical"');
+      expect(html).toContain('"@type":"JobPosting"');
+      expect(html).toContain('"@type":"BreadcrumbList"');
+      expect((await Job.findById(idOf(live)).lean())?.stats.views).toBe(0);
+      const expired = await doc('finished-role');
+      expect(expired.headers.get('x-robots-tag')).toContain('noindex');
+      expect(await expired.text()).not.toContain('"@type":"JobPosting"');
+      expect((await doc('hidden-role')).status).toBe(404);
+      const moved = await doc('old-crawlable-role');
+      expect(moved.status).toBe(301);
+      expect(moved.headers.get('location')).toBe('/jobs/crawlable-role');
+      for (const path of ['/jobs/state/testland','/jobs/type/full-time','/jobs/batch/2026','/companies/seo-co']) {
+        const page = await publicResponse(path,origin,shell);
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain('<h1>');
+      }
+    } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  });
+});
 describe('robots rules', () => {
   it('closes private areas and query variations, and points at the sitemap', async () => {
     const res = await request(app).get('/api/v1/seo/robots.txt').expect(200);

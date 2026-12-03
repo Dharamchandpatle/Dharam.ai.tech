@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { CmsBranding } from '@/components/layout/cms-branding';
 import { AuthProvider } from '@/contexts/auth-context';
 import { ThemeProvider } from '@/contexts/theme-context';
 import { ApiRequestError } from '@/services/api-client';
@@ -35,6 +36,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       {/* "user" makes every Framer Motion animation honour the OS reduced-motion setting. */}
       <MotionConfig reducedMotion="user">
       <QueryClientProvider client={queryClient}>
+        <CmsBranding />
         <AuthProvider>{children}</AuthProvider>
         <Suspense>
           <ReactQueryDevtools buttonPosition="bottom-left" />

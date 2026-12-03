@@ -8,6 +8,7 @@ import { corsOptions } from './config/security';
 import { errorHandler, notFoundHandler } from './middleware/error-handler';
 import { verifyOrigin } from './middleware/csrf';
 import { apiRateLimiter } from './middleware/rate-limit';
+import { limitRequestStructure } from './middleware/request-structure';
 import { httpLogger, requestId } from './middleware/request-context';
 import { apiV1Router, healthRouter } from './routes';
 
@@ -35,7 +36,7 @@ export function createApp(): Express {
   app.use(cookieParser());
 
   app.use(healthRouter);
-  app.use('/api/v1', apiRateLimiter, verifyOrigin, apiV1Router);
+  app.use('/api/v1', apiRateLimiter, verifyOrigin, limitRequestStructure, apiV1Router);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -11,6 +11,10 @@ import {
   MEDIA_TYPES,
 } from '@jobsetu/shared';
 import { env } from '../config/env';
+import mongoose from 'mongoose';
+import { getDatabaseMode } from '../config/database';
+import { SchedulerRun } from '../models';
+import { isSchedulerRunning } from '../jobs/scheduler';
 import { adminController, adminEmailLogController, idParams } from '../controllers/admin.controller';
 import { requireAuth, requirePermission, requireStaff } from '../middleware/authenticate';
 import { validate, validatedQuery } from '../middleware/validate';
@@ -115,6 +119,8 @@ adminRouter.post(
 );
 
 // Reports
+adminRouter.get('/reports/summary', requirePermission('report:read'), adminController.reportSummary);
+adminRouter.get('/reports/moderators', requirePermission('report:update'), adminController.reportModerators);
 adminRouter.get('/reports', requirePermission('report:read'), validate({ query: adminReportListQuerySchema }), adminController.listReports);
 adminRouter.patch('/reports/:id', requirePermission('report:update'), validate({ params: idParams }), adminController.triageReport);
 
@@ -133,6 +139,7 @@ adminRouter.patch('/users/:id/status', requirePermission('user:update'), validat
 adminRouter.get('/staff', requirePermission('admin:read'), adminController.listStaff);
 adminRouter.post('/staff', requirePermission('*:manage'), adminController.inviteStaff);
 adminRouter.patch('/staff/:id/role', requirePermission('admin:manage'), validate({ params: idParams }), adminController.setStaffRole);
+adminRouter.post('/staff/:id/revoke-sessions', requirePermission('admin:manage'), validate({ params: idParams }), adminController.revokeStaffSessions);
 adminRouter.patch('/staff/:id/status', requirePermission('admin:manage'), validate({ params: idParams }), adminController.setStaffStatus);
 
 // Roles and the permission matrix
@@ -157,6 +164,7 @@ adminRouter.get(
   adminController.analyticsExport,
 );
 adminRouter.get('/audit', requirePermission('audit_log:read'), validate({ query: adminAuditQuerySchema }), adminController.listAudit);
+adminRouter.get('/audit/export.csv', requirePermission('audit_log:export'), validate({ query: adminAuditQuerySchema }), adminController.exportAudit);
 adminRouter.get('/email-logs', requirePermission('audit_log:read'), adminEmailLogController.list);
 adminRouter.get('/activity', requirePermission('audit_log:read'), adminOperationsController.activity);
 adminRouter.get('/taxonomy/jobs/:field', requirePermission('job:read'), adminOperationsController.jobVocabulary);
@@ -178,8 +186,18 @@ adminRouter.post('/system/backups/:name/verify', requirePermission('*:manage'),
 adminRouter.get('/system/health', requirePermission('setting:read'), async (_req, res) => {
   const result = await healthService.readiness();
   const database = result.checks.database;
+  const tasks = database?.status === 'up'
+    ? await SchedulerRun.find().select('task status completedAt durationMs lastSucceededAt lastFailedAt -_id').sort({ task: 1 }).lean()
+    : [];
+  const lastSuccess = tasks.filter((task) => task.lastSucceededAt)
+    .sort((a, b) => b.lastSucceededAt!.getTime() - a.lastSucceededAt!.getTime())[0];
   res.setHeader('Cache-Control', 'no-store');
   sendSuccess(res, { ...result, checks: {
     database: database?.status === 'up' ? database : { status: 'down', message: 'Database is unavailable' },
-  } });
+  }, databaseMode: getDatabaseMode(),
+    databaseName: mongoose.connection.name || null,
+    scheduler: { running: isSchedulerRunning(), tasks: tasks.map((task) => ({ name: task.task, status: task.status, completedAt: task.completedAt, durationMs: task.durationMs })),
+      lastSuccessfulTask: lastSuccess ? { name: lastSuccess.task, completedAt: lastSuccess.lastSucceededAt } : null,
+      recentFailures: tasks.filter((task) => task.lastFailedAt).map((task) => ({ name: task.task, completedAt: task.lastFailedAt })) },
+  });
 });

@@ -49,7 +49,7 @@ apiV1Router.post('/analytics/page-open',
     res.sendStatus(204);
   },
 );
-apiV1Router.use(['/jobs', '/companies', '/articles', '/categories', '/skills', '/locations', '/meta/stats', '/search', '/seo/landing', '/seo/sitemap.xml', '/seo/sitemaps'], publicMaintenanceGate);
+apiV1Router.use(['/jobs', '/companies', '/articles', '/categories', '/skills', '/locations', '/meta/stats', '/search', '/seo/document', '/seo/landing', '/seo/sitemap.xml', '/seo/sitemaps'], publicMaintenanceGate);
 
 // Authentication (job seekers, employers, staff)
 apiV1Router.use('/auth', authRouter);
@@ -89,7 +89,7 @@ apiV1Router.get(
   jobController.similar,
 );
 apiV1Router.post(
-  '/jobs/:slug/report',
+  ['/jobs/:slug/report', '/companies/:slug/report', '/articles/:slug/report'],
   optionalAuth,
   sensitiveRateLimiter,
   validate({ params: slugParamsSchema }),

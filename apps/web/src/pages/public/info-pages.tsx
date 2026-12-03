@@ -10,7 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/form-controls';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useSiteSettings, useWebsitePreferences } from '@/hooks/use-site-settings';
-import { ROUTES, paths } from '@/lib/routes';
+import { ROUTES } from '@/lib/routes';
 import { SITE_CONTACT } from '@/lib/site';
 import { ApiRequestError } from '@/services/api-client';
 import { jobsService } from '@/services/jobs.service';
@@ -28,7 +28,7 @@ interface InfoPageProps {
 }
 
 /** Prose layout shared by the information and legal pages. */
-function InfoPage({ title, description, crumb, eyebrow = 'JobSetu', draft = false, children }: InfoPageProps) {
+function InfoPage({ title, description, crumb, eyebrow = 'DharamAiTech', draft = false, children }: InfoPageProps) {
   const { pathname } = useLocation();
   const key = pathname.replace(/^\/|\/$/g, '');
   const settings = useSiteSettings().data;
@@ -87,17 +87,17 @@ export function AboutPage() {
   const copy = siteStaticCopySchema.safeParse(useSiteSettings().data?.['site.static_copy']).data;
   return (
     <InfoPage
-      title="About JobSetu"
+      title="About DharamAiTech"
       crumb="About"
-      description={copy?.about || 'JobSetu is a job discovery platform for India: fresher jobs, internships, experienced roles, remote work, government vacancies and hiring drives.'}
+      description={copy?.about || 'DharamAiTech is a job discovery platform for India: fresher jobs, internships, experienced roles, remote work, government vacancies and hiring drives.'}
     >
       <Section title="What we do">
         <p>
-          JobSetu helps people find the jobs they can apply for. Listings are organised by what matters when you decide:
+          DharamAiTech helps people find the jobs they can apply for. Listings are organised by what matters when you decide:
           experience level, batch, location, salary when it is disclosed, and the last date to apply.
         </p>
         <p>
-          Employers publish their own roles. JobSetu makes them easier to search and compare, and links every listing back to where
+          Employers publish their own roles. DharamAiTech makes them easier to search and compare, and links every listing back to where
           you apply.
         </p>
       </Section>
@@ -136,11 +136,11 @@ export function AboutPage() {
 export function AdvertisePage() {
   return (
     <InfoPage
-      title="Advertise with JobSetu"
+      title="Advertise with DharamAiTech"
       crumb="Advertise"
       description="Reach candidates searching for fresher, experienced, remote and government roles in India."
     >
-      <Section title="Hiring on JobSetu">
+      <Section title="Hiring on DharamAiTech">
         <p>
           Employers can register a company account, get it reviewed, and publish roles, internships and walk-in drives. Each listing
           shows its salary, experience, batch and deadline, so the candidates who apply are the ones you want.
@@ -173,7 +173,7 @@ export function PrivacyPolicyPage() {
       crumb="Privacy policy"
       eyebrow="Legal"
       draft
-      description="How JobSetu collects, uses and deletes personal information. This draft describes the features the platform runs today."
+      description="How DharamAiTech collects, uses and deletes personal information. This draft describes the features the platform runs today."
     >
       <Section title="What we collect">
         <p>
@@ -207,15 +207,15 @@ export function TermsOfServicePage() {
       crumb="Terms of service"
       eyebrow="Legal"
       draft
-      description="The rules for using JobSetu. This draft is pending legal review and will be replaced before launch."
+      description="The rules for using DharamAiTech. This draft is pending legal review and will be replaced before launch."
     >
-      <Section title="Using JobSetu">
-        <p>JobSetu lets you search and read job listings published by employers, and create an account to save jobs and set alerts.</p>
+      <Section title="Using DharamAiTech">
+        <p>DharamAiTech lets you search and read job listings published by employers, and create an account to save jobs and set alerts.</p>
       </Section>
       <Section title="Listings">
         <p>
-          Employers are responsible for their listings. JobSetu does not guarantee that a listing is accurate, current or leads to a
-          job. You must not use JobSetu to post misleading, discriminatory or fee-based listings.
+          Employers are responsible for their listings. DharamAiTech does not guarantee that a listing is accurate, current or leads to a
+          job. You must not use DharamAiTech to post misleading, discriminatory or fee-based listings.
         </p>
       </Section>
       <Section title="Accounts">
@@ -235,17 +235,17 @@ export function DisclaimerPage() {
       crumb="Disclaimer"
       eyebrow="Legal"
       draft
-      description="Important limits on the information shown on JobSetu. Read this before you apply or pay anything."
+      description="Important limits on the information shown on DharamAiTech. Read this before you apply or pay anything."
     >
       <Section title="Information from employers">
         <p>
-          Job details, salaries, dates and eligibility come from the employer. JobSetu copies them and does not verify every
+          Job details, salaries, dates and eligibility come from the employer. DharamAiTech copies them and does not verify every
           detail. Always confirm against the official notification or the employer’s own page.
         </p>
       </Section>
       <Section title="No fees">
         <p>
-          Applying for a job through JobSetu is free. Never pay anyone to get a job, a walk-in place or an interview. If a listing asks
+          Applying for a job through DharamAiTech is free. Never pay anyone to get a job, a walk-in place or an interview. If a listing asks
           for payment, <Link className="text-primary hover:underline" to={ROUTES.reportJob}>report it</Link>.
         </p>
       </Section>
@@ -265,7 +265,7 @@ const FAQ_ITEMS: { q: string; a: ReactNode }[] = [
     a: 'No. You can search, filter and read every listing without signing up. An account is needed to save jobs and set job alerts.',
   },
   {
-    q: 'Does JobSetu charge candidates?',
+    q: 'Does DharamAiTech charge candidates?',
     a: 'No. Candidates are never charged. If a listing asks you to pay a fee, report it from the listing page.',
   },
   {
@@ -338,7 +338,7 @@ export function FaqPage() {
 export function ContactPage() {
   const copy = siteStaticCopySchema.safeParse(useSiteSettings().data?.['site.static_copy']).data;
   return (
-    <InfoPage title="Contact JobSetu" crumb="Contact" eyebrow="Help" description={copy?.contact || SITE_CONTACT.supportNote}>
+    <InfoPage title="Contact DharamAiTech" crumb="Contact" eyebrow="Help" description={copy?.contact || SITE_CONTACT.supportNote}>
       <Card className="flex items-start gap-4 p-6">
         <MailIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
         <div className="space-y-1">
@@ -366,6 +366,7 @@ export function ContactPage() {
 }
 
 const REASON_LABELS: Record<ReportReason, string> = {
+  suspicious_company: 'Suspicious company', fraudulent_recruitment: 'Fraudulent recruitment', inappropriate_content: 'Inappropriate content',
   fake_or_scam: 'Fake or misleading company',
   asks_for_payment: 'Asks me to pay a fee',
   expired: 'Position is closed, filled or expired',
@@ -380,7 +381,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Accepts a bare slug or a pasted listing address (…/jobs/<slug>). Returns null when neither gives a valid slug. */
 function jobSlugFromInput(raw: string): string | null {
   const trimmed = raw.trim();
-  const fromUrl = /\/jobs\/([^/?#\s]+)/.exec(trimmed);
+  const fromUrl = /\/(?:jobs|companies|articles)\/([^/?#\s]+)/.exec(trimmed);
   const candidate = (fromUrl ? fromUrl[1]! : trimmed).toLowerCase();
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(candidate) ? candidate : null;
 }
@@ -389,6 +390,8 @@ type ReportField = 'job' | 'reason' | 'details' | 'email';
 
 export function ReportJobPage() {
   const [params] = useSearchParams();
+  const defaultSection = params.get('type');
+  const [section, setSection] = useState<'jobs' | 'companies' | 'articles'>(defaultSection === 'companies' || defaultSection === 'articles' ? defaultSection : 'jobs');
   const [jobRef, setJobRef] = useState(params.get('job') ?? '');
   const [reason, setReason] = useState<ReportReason | ''>('');
   const [details, setDetails] = useState('');
@@ -397,7 +400,7 @@ export function ReportJobPage() {
   const [sentSlug, setSentSlug] = useState<string | null>(null);
 
   const report = useMutation({
-    mutationFn: (v: { slug: string; body: JobReportInput }) => jobsService.reportJob(v.slug, v.body),
+    mutationFn: (v: { slug: string; body: JobReportInput }) => jobsService.reportJob(v.slug, v.body, section),
     onSuccess: (_data, v) => setSentSlug(v.slug),
   });
 
@@ -405,7 +408,7 @@ export function ReportJobPage() {
     e.preventDefault();
     const slug = jobSlugFromInput(jobRef);
     const next: Partial<Record<ReportField, string>> = {};
-    if (!slug) next.job = 'Enter the listing address, or the part after /jobs/.';
+    if (!slug) next.job = 'Enter the public page address or its slug.';
     if (!reason) next.reason = 'Choose the reason that fits best.';
     if (details.trim().length > 2000) next.details = 'Keep details under 2,000 characters.';
     if (email.trim() && !EMAIL_PATTERN.test(email.trim())) next.email = 'Enter a valid email address, or leave this empty.';
@@ -425,8 +428,8 @@ export function ReportJobPage() {
         : 'We could not send your report. Check your connection and try again.';
 
   const header = {
-    title: 'Report a job',
-    crumb: 'Report a job',
+    title: 'Report a listing or content',
+    crumb: 'Report content',
     eyebrow: 'Trust and safety',
     description: 'Tell us about a listing that looks wrong, asks for money, or is no longer open. Reports help us keep results trustworthy.',
   };
@@ -442,7 +445,7 @@ export function ReportJobPage() {
           </p>
         </div>
         <Button asChild variant="outline">
-          <Link to={paths.job(sentSlug)}>Back to the listing</Link>
+          <Link to={'/' + section + '/' + sentSlug}>Back to the listing</Link>
         </Button>
       </InfoPage>
     );
@@ -456,6 +459,7 @@ export function ReportJobPage() {
       </div>
 
       <form className="space-y-5" noValidate onSubmit={onSubmit}>
+        <label className="block text-sm font-medium">Reported page<Select value={section} onChange={e => setSection(e.target.value as typeof section)}><option value="jobs">Job</option><option value="companies">Company</option><option value="articles">Article</option></Select></label>
         <div className="space-y-2">
           <label htmlFor="report-job" className="text-sm font-medium">
             Listing address or reference
@@ -475,7 +479,7 @@ export function ReportJobPage() {
             </p>
           ) : (
             <p id="report-note" className="text-xs text-muted-foreground">
-              Paste the listing link, or the part after <span className="font-mono">/jobs/</span>.
+              Paste the listing link, or the part after <span className="font-mono">/{section}/</span>.
             </p>
           )}
         </div>
@@ -549,7 +553,7 @@ export function ReportJobPage() {
             {report.isPending ? 'Sending report…' : 'Submit report'}
           </Button>
           <Button asChild variant="outline">
-            <Link to={jobSlugFromInput(jobRef) ? paths.job(jobSlugFromInput(jobRef)!) : ROUTES.jobs}>Back to the listing</Link>
+            <Link to={jobSlugFromInput(jobRef) ? '/' + section + '/' + jobSlugFromInput(jobRef) : ROUTES.jobs}>Back to the listing</Link>
           </Button>
         </div>
       </form>

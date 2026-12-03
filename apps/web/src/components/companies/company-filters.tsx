@@ -143,7 +143,7 @@ export function CompanyFilters({ facets }: { facets?: CompanyDirectoryFacets }) 
         </label>
         <label className="flex cursor-pointer items-center gap-2.5 text-sm">
           <Checkbox checked={Boolean(f.verified)} onChange={(e) => update({ verified: e.target.checked || undefined })} />
-          Verified by JobSetu only
+          Verified by DharamAiTech only
         </label>
       </fieldset>
     </div>

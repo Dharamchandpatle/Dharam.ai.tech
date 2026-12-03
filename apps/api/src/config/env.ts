@@ -41,6 +41,7 @@ const schema = z
     BACKUP_DIR: z.string().optional(),
 
     WEB_APP_URL: z.string().url().default('http://localhost:5173'),
+    PUBLIC_API_ORIGIN: z.string().url().optional(),
     CORS_ORIGINS: csv,
 
     JWT_ACCESS_SECRET: z.string().min(32).default(DEV_SECRET),
@@ -78,7 +79,8 @@ const schema = z
     CLOUDINARY_API_SECRET: z.string().optional(),
     REDIS_URL: z.string().optional(),
     RESEND_API_KEY: z.string().optional(),
-    MAIL_FROM: z.string().default('JobSetu <no-reply@jobsetu.local>'),
+    MAIL_FROM: z.string().default('DharamAiTech <no-reply@jobsetu.local>')
+      .transform((sender) => sender.replace(/^JobSetu(?=\s*<)/i, 'DharamAiTech')),
     /** `console` logs emails (dev), `resend` sends them, `memory` captures them (tests). Auto-detected when unset. */
     MAIL_TRANSPORT: z.enum(['console', 'resend', 'memory']).optional(),
   })
