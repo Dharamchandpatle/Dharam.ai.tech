@@ -1,4 +1,5 @@
 import {
+  AI_PERMISSION_ACTIONS,
   PERMISSION_ACTIONS,
   PERMISSION_RESOURCES,
   type PermissionAction,
@@ -84,10 +85,14 @@ export const DEFAULT_ROLES: Record<SystemRole, { name: string; description: stri
 
 /** Idempotently upserts every permission and the default roles. */
 export async function syncRbac(): Promise<{ permissions: number; roles: number }> {
+  const aiActions = new Set<PermissionAction>(AI_PERMISSION_ACTIONS);
   const keys: { resource: PermissionResource | '*'; action: PermissionAction }[] = [
-    ...PERMISSION_RESOURCES.flatMap((resource) =>
-      PERMISSION_ACTIONS.filter(action => action !== 'import' && action !== 'reject' || resource === 'import' || (resource === 'job' && action === 'reject')).map((action) => ({ resource, action })),
-    ),
+    ...PERMISSION_RESOURCES.flatMap((resource) => {
+      const actions = resource === 'ai' ? AI_PERMISSION_ACTIONS : PERMISSION_ACTIONS.filter((action) =>
+        (!aiActions.has(action) || action === 'read' || action === 'manage')
+        && (action !== 'import' && action !== 'reject' || resource === 'import' || (resource === 'job' && action === 'reject')));
+      return actions.map((action) => ({ resource, action }));
+    }),
     { resource: '*', action: 'manage' },
   ];
 

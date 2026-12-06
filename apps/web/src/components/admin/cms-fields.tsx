@@ -1,4 +1,4 @@
-import { BANNER_PLACEMENTS, BANNER_TYPES, CMS_DEVICES, CMS_INTERNAL_LINKS, HOME_COMPONENTS, HOME_JOB_COMPONENTS, type BannerCms,
+import { BANNER_PLACEMENTS, BANNER_TYPES, CMS_DEVICES, CMS_INTERNAL_LINKS, HOME_COMPONENTS, HOME_JOB_COMPONENTS, cmsHttps, type BannerCms,
   SOCIAL_PLATFORMS, type SocialMediaCms, type SocialMediaLink, type BrandingCms, type CmsBanner, type FooterCms, type HomeCms, type HomeCmsSection, type NavigationCms, type PreferencesCms, type StaticPageCms } from '@jobsetu/shared';
 import { useId, type ReactNode } from 'react';
 import { humanize } from '@/components/admin/admin-data';
@@ -271,6 +271,9 @@ export function BannerFields({ value, onChange }: { value: BannerCms; onChange: 
 
 export function BrandingFields({ value, onChange }: { value: BrandingCms; onChange: Change<BrandingCms> }) {
   return <Section title="Website identity">
+    {!value.logo && !value.darkLogo && !value.mobileLogo && <p className="text-sm text-muted-foreground">
+      Add the official DharamAiTech logo to display it beside the site name.
+    </p>}
     <div className={grid}>
       {([
         ['name', 'Website name', 40], ['tagline', 'Tagline', 140], ['description', 'Website description', 360],
@@ -339,6 +342,9 @@ export function SocialMediaFields({ value, onChange }: { value: SocialMediaCms; 
         const update = (patch: Partial<SocialMediaLink>) => change({ links: updateAt(value.links, index, { ...link, ...patch }) });
         return <details key={link.platform} className="space-y-3 rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">{SOCIAL_PLATFORMS[link.platform]}</summary>
+          {link.enabled && !cmsHttps.safeParse(link.url).success && <p className="text-sm text-destructive" role="status">
+            Enter a valid HTTPS URL before publishing this enabled profile.
+          </p>}
           <div className={grid}>
             <TextField title="Platform name" value={link.name} onChange={(name) => update({ name })} length={40} />
             <TextField title="Social media URL" type="url" value={link.url} onChange={(url) => update({ url: url || null })} length={500} />

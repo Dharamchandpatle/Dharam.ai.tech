@@ -2,6 +2,7 @@ import { ACTIVITY_TYPES, EXPERIENCE_LEVELS, JOB_TYPES, WORK_MODES, paginationQue
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env';
+import { isUpstashRateLimitConfigured } from '../middleware/rate-limit';
 import { AccountActivity, Company, Job } from '../models';
 import { AUTH_POLICY } from '../services/auth.service';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
@@ -68,7 +69,7 @@ export const adminOperationsController = {
         mongodb: { configured: Boolean(env.MONGODB_URI) && !env.MONGODB_IN_MEMORY },
         cloudinary: { configured: Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET), active: false },
         resend: { configured: Boolean(env.RESEND_API_KEY), active: env.mailTransport === 'resend' },
-        redis: { configured: Boolean(env.REDIS_URL), active: false },
+        redis: { configured: isUpstashRateLimitConfigured || Boolean(env.REDIS_URL), active: isUpstashRateLimitConfigured },
         googleOAuth: { configured: env.googleEnabled, active: env.googleEnabled },
       },
     });

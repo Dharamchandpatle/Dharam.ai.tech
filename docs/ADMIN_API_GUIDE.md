@@ -13,6 +13,12 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | Method | Path | Required route permission | Body schema | Query schema |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/admin/activity` | `audit_log:read` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/companies/extract` | `ai:extract_company` | `companyExtractionRequestSchema` | Controller or none |
+| GET | `/api/v1/admin/ai/companies/options` | `ai:extract_company` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/connection-test` | `ai:test` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/jobs/extract` | `ai:extract_job` | `jobExtractionRequestSchema` | Controller or none |
+| GET | `/api/v1/admin/ai/jobs/options` | `ai:extract_job` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/status` | `ai:read` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/analytics/export.csv` | `analytics:export` | Controller or none | `adminAnalyticsQuerySchema` |
 | GET | `/api/v1/admin/analytics/overview` | `analytics:read` | Controller or none | `adminAnalyticsQuerySchema` |
 | GET | `/api/v1/admin/analytics/website` | `analytics:read` | Controller or none | `adminAnalyticsQuerySchema` |
@@ -201,5 +207,29 @@ The machine-readable catalog is `docs/openapi.json`. It is a route inventory wit
 {
   "version": 0,
   "action": "review"
+}
+```
+
+### POST /api/v1/admin/ai/connection-test
+
+```json
+{}
+```
+
+### POST /api/v1/admin/ai/jobs/extract
+
+```json
+{
+  "text": "Synthetic Example Company is hiring a remote, full-time Support Analyst. Experience: 2 years. Apply: https://careers.example.org/support-analyst",
+  "includeSeo": false
+}
+```
+
+### POST /api/v1/admin/ai/companies/extract
+
+```json
+{
+  "text": "Synthetic Example Company\nIndustry: Software\nFounded: 2020\nWebsite: https://example.org",
+  "includeSeo": false
 }
 ```

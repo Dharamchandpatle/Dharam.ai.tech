@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router';
 import { humanize, MutationFeedback, QueryContent } from '@/components/admin/admin-data';
 import { BannerFields, BrandingFields, FooterFields, HomeFields, NavigationFields, PreferencesFields, SocialMediaFields, StaticFields, newHomeSection } from '@/components/admin/cms-fields';
 import { PageHeader } from '@/components/admin/admin-shell';
+import { SocialSettingsNotice } from '@/components/admin/social-settings-notice';
 import { CmsRichText } from '@/components/common/cms-content';
 import { EmptyState } from '@/components/common/states';
 import { CmsBannerSlot } from '@/components/layout/cms-banner';
@@ -16,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Select } from '@/components/ui/form-controls';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { SITE_SETTINGS_KEY, useSiteSettings } from '@/hooks/use-site-settings';
 import { formatDate } from '@/lib/format';
@@ -39,6 +41,7 @@ export function CmsOverviewPage() {
       {can('article:create') && <Button asChild><Link to="/admin/articles/new">Create article</Link></Button>}
       <Button variant="outline" asChild><Link to="/admin/articles">Manage articles</Link></Button>
     </>} />
+    {roleSlug === 'super_admin' && <SocialSettingsNotice />}
     {can('setting:read') && <nav aria-label="CMS modules" className="mb-4 flex flex-wrap gap-2">
       {top.filter((key) => key !== 'social-media' || roleSlug === 'super_admin').map((key) => <Button key={key} variant="outline" asChild><Link to={`/admin/content/edit/${key}`}>{labelFor(key)}</Link></Button>)}
       <Button variant="outline" asChild><Link to="/admin/content/pages">Static pages</Link></Button>
@@ -204,7 +207,7 @@ function Preview({ section, value, size }: { section: CmsKey; value: unknown; si
 export function CmsEditorPage() {
   const section = cmsKeySchema.safeParse(useParams().key).data;
   const { roleSlug, loading } = useAdminPerms();
-  if (section === 'social-media' && loading) return null;
+  if (section === 'social-media' && loading) return <WaterWaveLoader size={40} label="Loading CMS permissions" />;
   if (section === 'social-media' && roleSlug !== 'super_admin') return <EmptyState title="Super Admin access required" />;
   return section ? <CmsEditor key={section} section={section} /> : <EmptyState title="CMS document not found" />;
 }
@@ -250,6 +253,7 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
   return <>
     <PageHeader title={labelFor(key)} description={Object.hasOwn(STATIC_CMS_PAGES, key) ? `Public page /${key}` : undefined} actions={
       <Button asChild variant="outline"><Link to={Object.hasOwn(STATIC_CMS_PAGES, key) ? '/admin/content/pages' : '/admin/content'}>CMS overview</Link></Button>} />
+    {key === 'social-media' && <SocialSettingsNotice editor />}
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Badge variant="outline">{humanize(state)}</Badge>
       {document.publishedAt && <span className="text-sm text-muted-foreground">Live since {formatDate(document.publishedAt)}</span>}
@@ -260,13 +264,15 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
       {key !== 'preferences' && <label className="flex items-center gap-2 text-sm">Preview<Select aria-label="Preview device" value={preview} className="w-auto" onChange={(event) => setPreview(event.target.value as PreviewSize | '')}>
         <option value="">Off</option><option value="desktop">Desktop</option><option value="tablet">Tablet</option><option value="mobile">Mobile</option>
       </Select></label>}
-      {editable && <Button disabled={busy || (!dirty && version > 0)} onClick={() => save.mutate()}>Save draft</Button>}
-      {editable && action && <Button variant="outline" disabled={busy || dirty || version === 0} onClick={() => action === 'publish' ? setConfirmation({ version, action }) : act.mutate({ version, action })}>{labels[action]}</Button>}
-      {editable && (state === 'review' || state === 'approved') && <Button variant="ghost" disabled={busy || dirty} onClick={() => act.mutate({ version, action: 'reopen' })}>Return to draft</Button>}
+      {editable && <Button loading={save.isPending} disabled={busy || (!dirty && version > 0)} onClick={() => save.mutate()}>Save draft</Button>}
+      {editable && action && <Button variant="outline" loading={!confirmation && act.isPending && act.variables?.action === action}
+        disabled={busy || dirty || version === 0} onClick={() => action === 'publish' ? setConfirmation({ version, action }) : act.mutate({ version, action })}>{labels[action]}</Button>}
+      {editable && (state === 'review' || state === 'approved') && <Button variant="ghost" loading={act.isPending && act.variables?.action === 'reopen'}
+        disabled={busy || dirty} onClick={() => act.mutate({ version, action: 'reopen' })}>Return to draft</Button>}
       {editable && document.live !== null && <Button variant="ghost" disabled={busy || dirty} onClick={() => setConfirmation({ version, action: 'archive' })}>Archive live version</Button>}
     </div>
     {confirmation && <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border p-3" role="group" aria-label="Confirm CMS action">
-      <Button disabled={busy || dirty} onClick={() => act.mutate(confirmation)}>Confirm {labels[confirmation.action].toLowerCase()}</Button>
+      <Button loading={act.isPending} disabled={busy || dirty} onClick={() => act.mutate(confirmation)}>Confirm {labels[confirmation.action].toLowerCase()}</Button>
       <Button disabled={busy} variant="ghost" onClick={() => { setConfirmation(null); act.reset(); }}>Cancel</Button>
     </div>}
     <MutationFeedback error={save.error ?? act.error} />

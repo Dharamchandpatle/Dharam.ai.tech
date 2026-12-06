@@ -12,6 +12,7 @@ import { ROUTES, paths } from '@/lib/routes';
 import { POPULAR_SEARCHES } from '@/lib/site';
 import { catalogService, jobsService } from '@/services/jobs.service';
 import { cn } from '@/lib/utils';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 
 interface SearchContextValue {
   open: boolean;
@@ -262,7 +263,9 @@ function GlobalSearchDialog() {
               })}
             </ul>
 
-            {isSearching && <p className="px-3 py-4 text-sm text-muted-foreground" role="status">Searching…</p>}
+            {isSearching && <p className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground" role="status">
+              <WaterWaveLoader size={16} decorative /> Searching…
+            </p>}
             {searchFailed && (
               <p className="px-3 py-4 text-sm text-destructive" role="alert">
                 Some search results could not be loaded.

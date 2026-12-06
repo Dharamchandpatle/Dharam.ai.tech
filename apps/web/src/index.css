@@ -355,11 +355,15 @@ html { scroll-padding-top: calc(var(--site-header-height, 4rem) + 1rem); }
 }
 
 .social-panel-mobile[data-position="left"] .social-panel-links { inset-inline: 0 auto; }
-main:has(:is(input, textarea, select, [contenteditable="true"]):focus) ~ .social-panel-mobile { visibility: hidden; }
+:is(main, footer):has(:is(input, textarea, select, [contenteditable="true"]):focus) ~ .social-panel-mobile { visibility: hidden; }
+
+@media (max-width: 1023px) {
+  [data-mobile-social="true"] > footer { padding-bottom: calc(max(1.25rem, env(safe-area-inset-bottom)) + 6.75rem); }
+}
 
 @media (min-width: 1024px) {
-  [data-social-room="right"] > :is(main, footer) { padding-right: max(4rem, env(safe-area-inset-right)); }
-  [data-social-room="left"] > :is(main, footer) { padding-left: max(4rem, env(safe-area-inset-left)); }
+  [data-social-room="right"] > :is(main, footer) { padding-right: calc(max(0.75rem, env(safe-area-inset-right)) + 3.25rem); }
+  [data-social-room="left"] > :is(main, footer) { padding-left: calc(max(0.75rem, env(safe-area-inset-left)) + 3.25rem); }
   .social-panel-mobile { display: none; }
   .social-panel-desktop {
     display: grid;
@@ -401,6 +405,28 @@ main:has(:is(input, textarea, select, [contenteditable="true"]):focus) ~ .social
 .social-profile:is(:hover, :focus-visible) .social-tooltip { opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .social-profile, .social-panel-toggle { transition: background-color 160ms ease; }
+  .social-profile, .social-panel-toggle { transition: background-color 160ms ease, transform 160ms ease; }
+  .social-profile:hover, .social-panel-toggle:hover { transform: translateY(-1px); }
   .social-tooltip { transition: opacity 120ms ease; }
+  .social-panel-links:not([hidden]) { animation: social-links-enter 160ms ease-out; }
+}
+
+@keyframes social-links-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+[data-ai-state="extracted"] { --ai-field-ink: var(--primary); }
+[data-ai-state="inferred"], [data-ai-state="review"] { --ai-field-ink: var(--accent); }
+[data-ai-state="missing"] { --ai-field-ink: var(--destructive); }
+[data-ai-state="manual"] { --ai-field-ink: var(--ring); }
+
+:is(input, select, textarea)[data-ai-state]:not(:focus-visible),
+.ai-review-legend[data-ai-state] {
+  border-inline-start: 0.2rem solid var(--ai-field-ink, var(--border));
+}
+
+.ai-review-legend { padding-inline-start: 0.4rem; }
+.ai-review-legend[data-ai-state="manual"], :is(input, select, textarea)[data-ai-state="manual"]:not(:focus-visible) {
+  border-inline-start-color: var(--muted-foreground);
 }

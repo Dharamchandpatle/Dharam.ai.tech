@@ -16,20 +16,26 @@
     "db:bootstrap": "tsx src/db/bootstrap-cli.ts"
   },
   "dependencies": {
+    "@google/genai": "^2.32.0",
     "@jobsetu/shared": "*",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "bcryptjs": "^3.0.2",
+    "cloudinary": "^2.11.0",
     "compression": "^1.8.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
-    "dotenv": "^16.5.0",
+    "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.16.0",
+    "multer": "^2.5.0",
     "pino": "^9.7.0",
     "pino-http": "^10.5.0",
-    "zod": "^3.25.0"
+    "resend": "^6.41.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

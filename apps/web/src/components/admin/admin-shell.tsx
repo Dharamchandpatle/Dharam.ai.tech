@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/form-controls';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/contexts/theme-context';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
@@ -32,14 +33,15 @@ export function AdminShell() {
   const [term, setTerm] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const groups = ADMIN_GROUPS.map((group) => ({ ...group, links: group.links.filter((item) => can(item.permission)) })).filter((group) => group.links.length > 0);
+  const mayOpen = (item: AdminLink) => can(item.permission) && (!item.alsoRequires || can(item.alsoRequires));
+  const groups = ADMIN_GROUPS.map((group) => ({ ...group, links: group.links.filter(mayOpen) })).filter((group) => group.links.length > 0);
   const allLinks = groups.flatMap((group) => group.links);
   const active = allLinks.map((item) => ({ item, rank: matchAdminLink(item, pathname, search) }))
     .filter((candidate) => candidate.rank >= 0).sort((a, b) => b.rank - a.rank)[0]?.item;
   const { name } = useBranding();
   useDocumentTitle(active?.label ?? 'Admin Dashboard');
   const searchTerm = term.trim().toLowerCase();
-  const matchResults = [...allLinks, ...ADMIN_ACTIONS.filter((item) => can(item.permission))]
+  const matchResults = [...allLinks, ...ADMIN_ACTIONS.filter(mayOpen)]
     .filter((item, index, entries) => entries.findIndex(({ to }) => to === item.to) === index)
     .filter((item) => item.label.toLowerCase().includes(searchTerm));
   const recordLinks = searchTerm ? [
@@ -180,8 +182,11 @@ export function AdminShell() {
 }
 
 export function AdminSkeleton() {
-  return <div aria-busy="true" aria-label="Loading admin content" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    {Array.from({ length: 4 }, (_, index) => <Skeleton className="h-24 rounded-xl" key={index} />)}
+  return <div role="status" aria-busy="true" aria-label="Loading admin content" className="space-y-4">
+    <WaterWaveLoader size={40} decorative />
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {Array.from({ length: 4 }, (_, index) => <Skeleton className="h-24 rounded-xl" key={index} />)}
+    </div>
   </div>;
 }
 

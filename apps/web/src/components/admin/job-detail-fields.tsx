@@ -36,7 +36,7 @@ export function jobDetailFields(data: FormData): AdminJobDetailsInput {
   return details;
 }
 
-export function JobDetailFields({ detail }: { detail?: AdminJobDetailsInput }) {
+export function JobDetailFields({ detail, onMediaChange }: { detail?: AdminJobDetailsInput; onMediaChange?: () => void }) {
   const { can } = useAdminPerms();
   const [image, setImage] = useState(detail?.seo?.socialImage ?? '');
   const canPickMedia = ['article:read', 'article:create', 'article:update', 'company:update', 'company:manage'].some(can);
@@ -44,8 +44,8 @@ export function JobDetailFields({ detail }: { detail?: AdminJobDetailsInput }) {
     <summary className="cursor-pointer font-medium">Eligibility, compensation and SEO</summary>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label className="grid gap-1 text-sm">URL slug<Input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={160} defaultValue={detail?.slug} placeholder="Generated if blank" /></label>
-      <label className="grid gap-1 text-sm">Minimum experience (years)<Input name="experienceMin" type="number" min={0} max={50} step={0.5} defaultValue={detail?.experience?.min ?? 0} /></label>
-      <label className="grid gap-1 text-sm">Maximum experience (years)<Input name="experienceMax" type="number" min={0} max={50} step={0.5} defaultValue={detail?.experience?.max ?? ''} /></label>
+      <label className="grid gap-1 text-sm">Minimum experience (years)<Input name="experienceMin" type="number" min={0} max={50} step="any" defaultValue={detail?.experience?.min ?? 0} /></label>
+      <label className="grid gap-1 text-sm">Maximum experience (years)<Input name="experienceMax" type="number" min={0} max={50} step="any" defaultValue={detail?.experience?.max ?? ''} /></label>
       <label className="grid gap-1 text-sm">Openings<Input name="openings" type="number" min={1} max={10000} defaultValue={detail?.openings ?? ''} /></label>
       <label className="grid gap-1 text-sm">Graduation batches<Input name="batches" defaultValue={detail?.batches?.join(', ')} placeholder="2025, 2026, 2027" /></label>
       <label className="grid gap-1 text-sm">Official source URL<Input name="officialSourceUrl" type="url" defaultValue={detail?.officialSourceUrl ?? ''} /></label>
@@ -66,7 +66,7 @@ export function JobDetailFields({ detail }: { detail?: AdminJobDetailsInput }) {
       <label className="grid gap-1 text-sm">SEO title<Input name="metaTitle" maxLength={70} defaultValue={detail?.seo?.metaTitle ?? ''} /></label>
       <label className="grid gap-1 text-sm">SEO description<Input name="metaDescription" maxLength={170} defaultValue={detail?.seo?.metaDescription ?? ''} /></label>
       <div><label className="grid gap-1 text-sm">Social sharing image URL<Input name="socialImage" value={image} onChange={(event) => setImage(event.target.value)} /></label>
-        {canPickMedia && <MediaPicker onSelect={setImage} />}
+        {canPickMedia && <MediaPicker onSelect={(url) => { setImage(url); onMediaChange?.(); }} />}
       </div>
     </div>
   </details>;

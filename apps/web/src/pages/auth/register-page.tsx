@@ -52,7 +52,7 @@ export default function RegisterPage() {
         <FormField id="password" label="Password" error={errors.password?.message} hint={PASSWORD_HINT}>
           <PasswordInput autoComplete="new-password" {...form.register('password')} {...fieldAria('password', errors.password?.message, PASSWORD_HINT)} />
         </FormField>
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" className="w-full" loading={isSubmitting}>
           {isSubmitting ? 'Creating account…' : 'Create account'}
         </Button>
         <p className="text-center text-xs text-muted-foreground">We’ll send a link to verify your email.</p>

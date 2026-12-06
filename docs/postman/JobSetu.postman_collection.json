@@ -41,6 +41,233 @@
       ]
     },
     {
+      "name": "Admin ai",
+      "item": [
+        {
+          "name": "POST /api/v1/admin/ai/companies/extract",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/companies/extract",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:extract_company\nBody schema: companyExtractionRequestSchema\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Synthetic Example Company\\nIndustry: Software\\nFounded: 2020\\nWebsite: https://example.org\",\n  \"includeSeo\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/companies/options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/companies/options",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:extract_company\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/connection-test",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/connection-test",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:test\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/jobs/extract",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/jobs/extract",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:extract_job\nBody schema: jobExtractionRequestSchema\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Synthetic Example Company is hiring a remote, full-time Support Analyst. Experience: 2 years. Apply: https://careers.example.org/support-analyst\",\n  \"includeSeo\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/jobs/options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/jobs/options",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:extract_job\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/status",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:read\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Admin analytics",
       "item": [
         {

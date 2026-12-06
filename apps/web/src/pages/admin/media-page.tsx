@@ -13,7 +13,7 @@ import { Input, Select } from '@/components/ui/form-controls';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { mediaUrl } from '@/lib/media';
-import { apiRequest } from '@/services/api-client';
+import { writeMedia } from '@/services/admin-media.service';
 import { workspaceService } from '@/services/admin-workspace.service';
 
 const allowed = new Set<string>(MEDIA_TYPES);
@@ -36,13 +36,6 @@ async function optimizedImage(file: File, optimize: boolean) {
   } finally {
     bitmap.close();
   }
-}
-
-async function writeMedia(file: File, alt: string, id?: string) {
-  if (!file.size || file.size > MEDIA_MAX_BYTES) throw new Error('Choose an image up to 2 MiB.');
-  return (await apiRequest<MediaAssetDTO>(id ? `/api/v1/admin/media/${id}` : '/api/v1/admin/media', {
-    method: id ? 'PUT' : 'POST', query: { name: file.name, alt }, file,
-  })).data;
 }
 
 export function MediaLibraryPage() {

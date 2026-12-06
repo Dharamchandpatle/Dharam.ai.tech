@@ -171,7 +171,8 @@ describe('refresh rotation & logout', () => {
     expect(rotated).not.toBe(jar.js_rt);
 
     // Within the grace window an old token is simply rejected (multi-tab race), family survives.
-    await request(app).post('/api/v1/auth/refresh').set('Cookie', `js_rt=${jar.js_rt}`).expect(401);
+    const raced = await request(app).post('/api/v1/auth/refresh').set('Cookie', `js_rt=${jar.js_rt}`).expect(409);
+    expect(raced.headers['set-cookie']).toBeUndefined();
     const second = await request(app).post('/api/v1/auth/refresh').set('Cookie', `js_rt=${rotated}`).expect(200);
     const latest = cookies(second).js_rt!;
 

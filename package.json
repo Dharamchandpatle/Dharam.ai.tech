@@ -44,5 +44,9 @@
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.35.0"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1"
+  }
 }

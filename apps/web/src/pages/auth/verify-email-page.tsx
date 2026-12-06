@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2Icon, Loader2Icon, XCircleIcon } from 'lucide-react';
+import { CheckCircle2Icon, XCircleIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AuthCard } from '@/components/auth/auth-card';
 import { Button } from '@/components/ui/button';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { useAuth } from '@/contexts/auth-context';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { authService } from '@/services/auth.service';
@@ -42,7 +43,7 @@ export default function VerifyEmailPage() {
       <div className="flex flex-col items-center gap-3 text-center" aria-live="polite">
         {verify.isPending || verify.isIdle ? (
           <>
-            <Loader2Icon className="size-10 animate-spin text-primary" />
+            <WaterWaveLoader size={40} decorative />
             <p>Verifying your email…</p>
           </>
         ) : verify.isSuccess ? (

@@ -126,7 +126,7 @@ export default function LoginPage({ staff = false }: { staff?: boolean }) {
             Forgot password?
           </Link>
         </div>
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" className="w-full" loading={isSubmitting}>
           {isSubmitting ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>

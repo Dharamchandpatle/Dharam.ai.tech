@@ -10,6 +10,7 @@ const enc = encodeURIComponent;
 export interface StaffMe {
   roleSlug: string | null;
   perms: string[];
+  jobReviewRequired?: boolean;
 }
 
 export interface AdminJobRow {

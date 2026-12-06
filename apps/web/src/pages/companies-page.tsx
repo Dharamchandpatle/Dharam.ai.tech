@@ -8,6 +8,7 @@ import { ResultsPager } from '@/components/jobs/results-pager';
 import { PageContainer, PageHeader } from '@/components/layout/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { Select } from '@/components/ui/form-controls';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useCompanyFilters } from '@/hooks/use-company-filters';
@@ -55,9 +56,10 @@ export default function CompaniesPage() {
             </div>
           </aside>
 
-          <section aria-labelledby="company-results" className="min-w-0" aria-busy={query.isPending}>
+          <section aria-labelledby="company-results" className="min-w-0" aria-busy={query.isPending || query.isPlaceholderData}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="company-results" className="text-base font-semibold">
+              <h2 id="company-results" className="flex items-center gap-2 text-base font-semibold">
+                {(query.isPending || query.isPlaceholderData) && <WaterWaveLoader size={24} decorative />}
                 {total === undefined ? 'Loading companies…' : `${formatCount(total)} ${total === 1 ? 'company' : 'companies'}`}
               </h2>
               <div className="flex items-center gap-2">

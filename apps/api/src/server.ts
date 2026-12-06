@@ -17,8 +17,8 @@ async function bootstrap() {
   if (inMemory) await seedDatabase({ reset: false });
 
   const app = createApp();
-  server = app.listen(env.PORT, () => {
-    logger.info(`API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  server = app.listen(env.PORT, '0.0.0.0', () => {
+    logger.info({ port: env.PORT, host: '0.0.0.0' }, 'API listening');
   });
 
   startScheduler();
@@ -26,11 +26,13 @@ async function bootstrap() {
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down');
-  stopScheduler();
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   try {
-    if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+    await Promise.all([
+      stopScheduler(),
+      server && new Promise<void>((resolve) => server!.close(() => resolve())),
+    ]);
     await disconnectDatabase();
     process.exit(0);
   } catch (err) {
@@ -48,6 +50,6 @@ process.on('uncaughtException', (err) => {
 });
 
 bootstrap().catch((err: unknown) => {
-  logger.fatal({ err }, 'Failed to start API');
+  logger.fatal({ errorType: (err as Error).name, code: (err as { code?: string }).code }, 'Failed to start API');
   process.exit(1);
 });

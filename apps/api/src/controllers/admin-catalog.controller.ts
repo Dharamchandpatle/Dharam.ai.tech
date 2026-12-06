@@ -124,7 +124,7 @@ export const adminSettingsController = {
 
 export const publicSettingsController = {
   async values(_req: Request, res: Response) {
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     const [settings, cms] = await Promise.all([adminSettingsService.publicValues(), cmsService.publicValues()]);
     sendSuccess(res, { ...settings, ...cms });
   },

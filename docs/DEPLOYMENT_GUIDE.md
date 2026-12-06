@@ -1,5 +1,7 @@
 # Deployment guide
 
+Follow the [current production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md) for host settings and launch commands. This page retains the previous setup for reference.
+
 This guide sets up production: MongoDB Atlas, the API on Render, the web app on Vercel, email through Resend, and the custom domains. Steps marked **[operator]** need an account or a dashboard that only you can access. Nothing in this repository has been deployed. The steps below are the procedure to follow, and §10 lists what to check afterwards.
 
 Target layout:

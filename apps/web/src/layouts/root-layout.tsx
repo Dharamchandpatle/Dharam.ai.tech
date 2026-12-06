@@ -11,7 +11,7 @@ import { initAnalytics, trackPageView } from '@/lib/analytics';
 import { useBranding, useSiteSettings } from '@/hooks/use-site-settings';
 import { API_BASE } from '@/services/api-client';
 import { CmsBannerSlot, recordBannerEvent } from '@/components/layout/cms-banner';
-import { FloatingSocialMedia, useSocialMedia } from '@/components/layout/floating-social-media';
+import { FloatingSocialMedia, useSocialMedia, visibleSocialLinks } from '@/components/layout/floating-social-media';
 
 function pageArea(pathname: string): WebsiteArea | undefined {
   if (pathname === '/') return 'home';
@@ -38,7 +38,8 @@ export function RootLayout() {
   const socials = useSocialMedia();
   const social = /^\/(?:admin|dashboard|account|employer|login|register|verify-email|forgot-password|reset-password)(?:\/|$)/.test(pathname)
     ? undefined : socials;
-  const desktopSocial = social?.floatingEnabled && social.desktop && social.links.some((link) => link.desktop && link.floating);
+  const desktopSocial = visibleSocialLinks(social, 'floating', 'desktop').length > 0;
+  const mobileSocial = visibleSocialLinks(social, 'floating', 'mobile').length > 0;
   const bannerValue = settings?.['site.announcement'];
   const banner = typeof bannerValue === 'string' ? bannerValue.trim() : '';
   const maintenance = siteMaintenanceSchema.safeParse(settings?.['site.maintenance']).data;
@@ -93,7 +94,8 @@ export function RootLayout() {
 
   return (
     <SearchProvider>
-      <div className="flex min-h-svh flex-col" data-social-room={desktopSocial ? social.position : undefined}>
+      <div className="flex min-h-svh flex-col" data-social-room={desktopSocial ? social?.position : undefined}
+        data-mobile-social={mobileSocial || undefined}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"

@@ -11,6 +11,7 @@ const prefixes = {
   bannerEventsRouter: '/api/v1/analytics/banner', publicCmsRouter: '/api/v1/cms',
   adminCompaniesRouter: '/api/v1/admin/companies', adminArticleRouter: '/api/v1/admin/articles',
   adminCmsRouter: '/api/v1/admin/cms', importRouter: '/api/v1/admin/import',
+  adminAiRouter: '/api/v1/admin/ai',
   adminNotificationRouter: '/api/v1/admin', adminSeoRouter: '/api/v1/admin/seo',
   adminSettingsRouter: '/api/v1/admin/settings',
   r: ['/api/v1/admin/categories', '/api/v1/admin/skills', '/api/v1/admin/locations'],
@@ -87,6 +88,9 @@ const exampleBodies = {
   'POST /api/v1/admin/jobs': { title: 'Example test listing', description: 'A test listing for an isolated JobSetu database only.', companyId: '{{lastId}}', jobType: 'full_time', workMode: 'remote', experienceLevel: 'entry', publishNow: false },
   'POST /api/v1/admin/articles': { title: 'Example hiring update', content: 'An example hiring update for an isolated test database only.', category: 'hiring_news', status: 'draft' },
   'POST /api/v1/admin/cms/:key/actions': { version: 0, action: 'review' },
+  'POST /api/v1/admin/ai/connection-test': {},
+  'POST /api/v1/admin/ai/jobs/extract': { text: 'Synthetic Example Company is hiring a remote, full-time Support Analyst. Experience: 2 years. Apply: https://careers.example.org/support-analyst', includeSeo: false },
+  'POST /api/v1/admin/ai/companies/extract': { text: 'Synthetic Example Company\nIndustry: Software\nFounded: 2020\nWebsite: https://example.org', includeSeo: false },
 };
 for (const entry of entries) {
   const group = entry.path.startsWith('/api/v1/admin/') ? `Admin ${entry.path.split('/')[4]}` : entry.path.split('/')[3] ?? 'Health';
@@ -107,6 +111,9 @@ for (const entry of entries) {
       '  if (id) pm.collectionVariables.set("lastId", String(id));',
       '}',
     ] } }] };
+  if (entry.path.startsWith('/api/v1/admin/ai/') && entry.method === 'POST') {
+    item.request.description += '\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.';
+  }
   if ((entry.bodySchema || exampleBodies[`${entry.method} ${entry.path}`]) && ['POST', 'PUT', 'PATCH'].includes(entry.method)) {
     item.request.header.push({ key: 'Content-Type', value: 'application/json' });
     item.request.body = { mode: 'raw', raw: JSON.stringify(exampleBodies[`${entry.method} ${entry.path}`] ?? {}, null, 2), options: { raw: { language: 'json' } } };

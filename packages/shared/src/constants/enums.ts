@@ -121,6 +121,8 @@ export type ActorModel = (typeof ACTOR_MODELS)[number];
 export const SYSTEM_ROLES = ['super_admin', 'admin', 'job_manager', 'editor', 'moderator', 'analyst'] as const;
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 
+export const AI_PERMISSION_ACTIONS = ['test', 'extract_job', 'extract_company', 'generate_seo', 'bulk_import', 'read', 'manage'] as const;
+
 export const PERMISSION_ACTIONS = [
   'create',
   'read',
@@ -133,10 +135,16 @@ export const PERMISSION_ACTIONS = [
   'export',
   'configure',
   'manage',
+  'test',
+  'extract_job',
+  'extract_company',
+  'generate_seo',
+  'bulk_import',
 ] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
 export const PERMISSION_RESOURCES = [
+  'ai',
   'notification',
   'import',
   'job',

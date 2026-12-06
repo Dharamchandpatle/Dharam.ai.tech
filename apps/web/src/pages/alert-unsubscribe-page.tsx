@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2Icon, Loader2Icon, XCircleIcon } from 'lucide-react';
+import { CheckCircle2Icon, XCircleIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AuthCard } from '@/components/auth/auth-card';
 import { Button } from '@/components/ui/button';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { meService } from '@/services/me.service';
 
@@ -26,7 +27,7 @@ export default function AlertUnsubscribePage() {
         {!token ? (
           <p>This link is incomplete. Manage alerts from your dashboard.</p>
         ) : unsub.isPending || unsub.isIdle ? (
-          <><Loader2Icon className="size-10 animate-spin text-primary" /><p>Updating your alert…</p></>
+          <><WaterWaveLoader size={40} decorative /><p>Updating your alert…</p></>
         ) : unsub.isSuccess ? (
           <><CheckCircle2Icon className="size-10 text-success" /><p className="font-medium">“{unsub.data.name}” is paused. You won’t receive emails for it.</p></>
         ) : (

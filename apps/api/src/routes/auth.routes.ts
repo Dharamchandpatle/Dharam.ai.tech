@@ -16,6 +16,10 @@ import { validate } from '../middleware/validate';
 
 /** Mounted at `/api/v1/auth`. The refresh cookie is scoped to this path. */
 export const authRouter = Router();
+authRouter.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 authRouter.post('/register', sensitiveRateLimiter, validate({ body: registerSchema }), authController.register);
 authRouter.post('/employer/register', sensitiveRateLimiter, validate({ body: employerRegisterSchema }), authController.registerEmployer);

@@ -1,4 +1,6 @@
 export * from './account-activity.model';
+export * from './ai-usage.model';
+export * from './ai-job-extraction.model';
 export * from './admin.model';
 export * from './application.model';
 export * from './article.model';
@@ -38,3 +40,5 @@ export * from './message-template.model';
 export * from './seo-page.model';
 export * from './website-day.model';
 export * from './cms-entry.model';
+export * from './ai-company-extraction.model';
+export * from './request-lease.model';

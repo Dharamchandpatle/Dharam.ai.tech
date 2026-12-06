@@ -9,7 +9,7 @@ export function useSiteSettings() {
     queryKey: SITE_SETTINGS_KEY,
     queryFn: ({ signal }) => apiRequest<Record<string, unknown>>('/api/v1/site-settings', { signal, cache: 'no-cache' }).then((response) => response.data),
     staleTime: 30_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   });
 }
 

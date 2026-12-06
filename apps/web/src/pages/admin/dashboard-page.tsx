@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { ErrorState } from '@/components/common/states';
 import { adminService, downloadCsv, type Overview, type Period, type Series } from '@/services/admin.service';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { SocialSettingsNotice } from '@/components/admin/social-settings-notice';
 import { workspaceService } from '@/services/admin-workspace.service';
 
 /** Calendar days in India time, so "last 7 days" matches what the team sees on the clock. */
@@ -61,7 +62,7 @@ function Delta({ current, previous }: { current: number; previous: number | unde
 }
 
 export default function AdminDashboardPage({ analyticsOnly = false }: { analyticsOnly?: boolean }) {
-  const { can } = useAdminPerms();
+  const { can, roleSlug } = useAdminPerms();
   const [params] = useSearchParams();
   const section = analyticsOnly ? params.get('section') : null;
   const [range, setRange] = useState('30');
@@ -134,6 +135,7 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
           </>
         }
       />
+      {!analyticsOnly && roleSlug === 'super_admin' && <SocialSettingsNotice />}
       {range === 'custom' && <form className="mb-5 flex flex-wrap items-end gap-3" onSubmit={(event) => {
         event.preventDefault(); const data = new FormData(event.currentTarget);
         const parsed = adminAnalyticsQuerySchema.safeParse({ from: data.get('from'), to: data.get('to') });
@@ -152,7 +154,7 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
         </p>
       )}
 
-      {overview.isPending && <AdminSkeleton />}
+      {overview.isLoading && <AdminSkeleton />}
       {overview.isError && <ErrorState error={overview.error} onRetry={() => overview.refetch()} />}
 
       {overview.data && <Body data={overview.data} analyticsOnly={analyticsOnly} />}

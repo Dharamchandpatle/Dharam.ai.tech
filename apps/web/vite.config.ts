@@ -5,11 +5,28 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const apiTarget = env.VITE_DEV_API_PROXY ?? 'http://localhost:4000';
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, process.cwd());
+  const apiTarget = env.VITE_DEV_API_PROXY || 'http://localhost:4000';
+  const apiUrl = env.VITE_API_URL?.trim() ?? '';
+  if (command === 'build' && process.env.VERCEL === '1' && !apiUrl) {
+    throw new Error('Set VITE_API_URL to the public HTTPS API origin in Vercel.');
+  }
+  const api = apiUrl && URL.canParse(apiUrl) ? new URL(apiUrl) : null;
+  if (apiUrl && (!api || !['http:', 'https:'].includes(api.protocol) ||
+    (apiUrl !== api.origin && apiUrl !== `${api.origin}/`) ||
+    (process.env.VERCEL === '1' && api.protocol !== 'https:'))) {
+    throw new Error('VITE_API_URL must be a bare HTTP(S) origin. Vercel requires HTTPS.');
+  }
 
   return {
+    envPrefix: [],
+    define: {
+      'import.meta.env.VITE_API_URL': JSON.stringify(api?.origin ?? ''),
+      'import.meta.env.VITE_GA_MEASUREMENT_ID': JSON.stringify(env.VITE_GA_MEASUREMENT_ID ?? ''),
+      'import.meta.env.VITE_GOOGLE_SITE_VERIFICATION': JSON.stringify(env.VITE_GOOGLE_SITE_VERIFICATION ?? ''),
+    },
+    cacheDir: process.env.PLAYWRIGHT_VITE_CACHE_DIR,
     plugins: [react(), tailwindcss(), {
       name: 'public-search-document',
       configureServer(server) {
@@ -40,7 +57,6 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      sourcemap: true,
       rollupOptions: {
         output: {
           manualChunks: {

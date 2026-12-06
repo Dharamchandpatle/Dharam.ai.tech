@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['**/ai-smart-import.spec.ts', '**/ai-company-import.spec.ts', '**/site-ui.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: [['list']],

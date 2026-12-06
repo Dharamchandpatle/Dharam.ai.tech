@@ -1,4 +1,4 @@
-import { socialMediaCmsSchema, type SocialMediaCms, type SocialMediaLink } from '@jobsetu/shared';
+import { cmsHttps, socialMediaCmsSchema, type SocialMediaCms, type SocialMediaLink } from '@jobsetu/shared';
 import { ChevronDownIcon, Share2Icon } from 'lucide-react';
 import { siDiscord, siInstagram, siLinkedin, siTelegram, siWhatsapp, siX } from 'simple-icons';
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
@@ -17,6 +17,12 @@ const brands = {
 export function useSocialMedia() {
   const data = useSiteSettings().data;
   return socialMediaCmsSchema.safeParse(data?.['cms.social-media']).data;
+}
+
+export function visibleSocialLinks(config: SocialMediaCms | undefined, placement: 'floating' | 'footer', device?: 'desktop' | 'mobile') {
+  if (!config || (placement === 'floating' && (!config.floatingEnabled || (device && !config[device])))) return [];
+  return config.links.filter((link) => link.enabled && cmsHttps.safeParse(link.url).success && link[placement]
+    && (device ? link[device] : link.desktop || link.mobile)).sort((a, b) => a.order - b.order);
 }
 
 export function SocialProfileLink({ link, iconOnly = false }: { link: SocialMediaLink; iconOnly?: boolean }) {
@@ -39,8 +45,8 @@ export function SocialProfileLink({ link, iconOnly = false }: { link: SocialMedi
 }
 
 export function SocialFooterLinks() {
-  const links = useSocialMedia()?.links.filter((link) => link.footer && (link.desktop || link.mobile));
-  if (!links?.length) return null;
+  const links = visibleSocialLinks(useSocialMedia(), 'footer');
+  if (!links.length) return null;
   return <ul className="flex flex-wrap gap-2 empty:hidden" aria-label="Social media">
     {links.map((link) => <li key={link.platform} className={cn(
       !link.mobile && 'hidden min-[1024px]:block',
@@ -55,7 +61,7 @@ function SocialPanel({ config, device }: { config: SocialMediaCms; device: 'desk
   const id = useId();
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const links = config.links.filter((link) => link.floating && link[device]);
+  const links = visibleSocialLinks(config, 'floating', device);
 
   useEffect(() => {
     if (!open) return;
@@ -77,7 +83,7 @@ function SocialPanel({ config, device }: { config: SocialMediaCms; device: 'desk
     };
   }, [desktop, open]);
 
-  if (!config[device] || !links.length) return null;
+  if (!links.length) return null;
   return <aside ref={panel} aria-label="Follow us" data-position={config.position}
     className={cn('social-panel', desktop ? 'social-panel-desktop' : 'social-panel-mobile')}>
     <button ref={trigger} type="button" className="social-panel-toggle" aria-controls={id} aria-expanded={open}

@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci --include=dev --workspace @jobsetu/web --workspace @jobsetu/shared --include-workspace-root",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "functions": { "api/document.ts": { "includeFiles": "dist/index.html" } },
   "rewrites": [
     { "source": "/", "destination": "/api/document?route=" },

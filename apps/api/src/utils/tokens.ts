@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
-import jwt, { type SignOptions } from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 import type { ActorModel } from '@jobsetu/shared';
 import { env } from '../config/env';
+import { durationToMs } from './duration';
 
 export interface AccessTokenPayload {
   sub: string;
@@ -17,7 +18,7 @@ const ISSUER = 'jobsetu';
 
 export function signAccessToken(payload: AccessTokenPayload): string {
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
-    expiresIn: env.JWT_ACCESS_TTL as SignOptions['expiresIn'],
+    expiresIn: durationToMs(env.JWT_ACCESS_TTL) / 1000,
     issuer: ISSUER,
     algorithm: 'HS256',
   });
@@ -32,7 +33,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
 
 export function signRefreshToken(sub: string, kind: AccessTokenPayload['kind'], tokenId: string, staffCredentialVersion?: number, userCredentialVersion?: number) {
   return jwt.sign({ sub, kind, jti: tokenId, staffCredentialVersion, userCredentialVersion }, env.JWT_REFRESH_SECRET, {
-    expiresIn: env.JWT_REFRESH_TTL as SignOptions['expiresIn'],
+    expiresIn: durationToMs(env.JWT_REFRESH_TTL) / 1000,
     issuer: ISSUER,
     algorithm: 'HS256',
   });

@@ -17,7 +17,7 @@ import type {
   PlatformStatsDTO,
   RelatedJobsDTO,
 } from '@jobsetu/shared';
-import { apiRequest } from './api-client';
+import { API_BASE, apiRequest } from './api-client';
 
 export const jobsService = {
   async list(query: JobListQueryInput, signal?: AbortSignal) {
@@ -100,8 +100,7 @@ export const catalogService = {
 export const systemService = {
   /** Readiness returns 503 with a report body when degraded; surface the report either way. */
   async health(signal?: AbortSignal): Promise<HealthReport> {
-    const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
-    const res = await fetch(`${base}/health/ready`, { signal, headers: { Accept: 'application/json' } });
+    const res = await fetch(`${API_BASE}/health/ready`, { signal, headers: { Accept: 'application/json' } });
     const body = (await res.json().catch(() => null)) as { data?: HealthReport } | null;
     if (!body?.data) throw new Error(`API unreachable (HTTP ${res.status})`);
     return body.data;

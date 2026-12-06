@@ -2,11 +2,14 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
+import { durationToMs } from '../utils/duration';
 
 // Source lives in src/config and the bundled config lives in dist. Both use the API package's .env.
 const parent = new URL('../', import.meta.url);
 const apiRoot = existsSync(new URL('package.json', parent)) ? parent : new URL('../', parent);
-loadDotenv({ path: fileURLToPath(new URL('.env', apiRoot)), quiet: true });
+if (process.env.NODE_ENV !== 'production' && (process.env.NODE_ENV !== 'test' || process.env.RUN_AI_LIVE_TEST === '1')) {
+  loadDotenv({ path: fileURLToPath(new URL('.env', apiRoot)), quiet: true });
+}
 
 const bool = (fallback: boolean) =>
   z
@@ -25,6 +28,20 @@ const csv = z
   );
 
 const DEV_SECRET = 'dev-only-insecure-secret-change-me-0123456789';
+const origin = z.string().trim().url().refine((value) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return url && ['http:', 'https:'].includes(url.protocol) && (value === url.origin || value === `${url.origin}/`);
+}, 'Use a bare HTTP(S) origin').transform((value) => new URL(value).origin);
+const jwtTtl = z.string().trim().regex(/^[1-9]\d*[smhd]?$/, 'Use a positive duration such as 900, 15m or 7d')
+  .refine((value) => /^[1-9]\d*[smhd]?$/.test(value) && Number.isSafeInteger(durationToMs(value)), 'Duration is out of range');
+
+const aiModel = z.string().trim().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/);
+const aiKey = z.string().trim().max(1024).regex(/^\S+$/).optional();
+const ollamaOrigin = z.string().trim().max(500).url().refine((value) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return Boolean(url && ['http:', 'https:'].includes(url.protocol) && url.pathname === '/'
+    && !url.username && !url.password && !url.search && !url.hash);
+}, 'Set a bare HTTP(S) origin, without credentials or a path');
 
 const schema = z
   .object({
@@ -40,16 +57,17 @@ const schema = z
     MONGODB_AUTO_INDEX: bool(true),
     BACKUP_DIR: z.string().optional(),
 
-    WEB_APP_URL: z.string().url().default('http://localhost:5173'),
-    PUBLIC_API_ORIGIN: z.string().url().optional(),
-    CORS_ORIGINS: csv,
+    WEB_APP_URL: origin.default('http://localhost:5173'),
+    PUBLIC_API_ORIGIN: origin.optional(),
+    CORS_ORIGINS: csv.pipe(z.array(origin)),
 
     JWT_ACCESS_SECRET: z.string().min(32).default(DEV_SECRET),
     JWT_REFRESH_SECRET: z.string().min(32).default(`${DEV_SECRET}-refresh`),
-    JWT_ACCESS_TTL: z.string().default('15m'),
-    JWT_REFRESH_TTL: z.string().default('7d'),
+    JWT_ACCESS_TTL: jwtTtl.default('15m'),
+    JWT_REFRESH_TTL: jwtTtl.default('7d'),
     COOKIE_DOMAIN: z.string().optional(),
     COOKIE_SECURE: bool(false),
+    COOKIE_SAME_SITE: z.enum(['lax', 'none']).optional(),
     BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
     ALLOW_USER_REGISTRATION: bool(true),
     ALLOW_EMPLOYER_REGISTRATION: bool(true),
@@ -78,6 +96,29 @@ const schema = z
     CLOUDINARY_API_KEY: z.string().optional(),
     CLOUDINARY_API_SECRET: z.string().optional(),
     REDIS_URL: z.string().optional(),
+    UPSTASH_REDIS_REST_URL: origin.refine((value) => value.startsWith('https://'), 'Use an HTTPS Upstash REST URL').optional(),
+    UPSTASH_REDIS_REST_TOKEN: z.string().trim().min(1).optional(),
+    AI_ENABLED: bool(false),
+    AI_PROVIDER: z.enum(['gemini', 'openai', 'claude', 'ollama']).default('gemini'),
+    GEMINI_API_KEY: aiKey,
+    GEMINI_MODEL: aiModel.default('gemini-3.5-flash-lite'),
+    OPENAI_API_KEY: aiKey,
+    OPENAI_MODEL: aiModel.optional(),
+    ANTHROPIC_API_KEY: aiKey,
+    CLAUDE_MODEL: aiModel.optional(),
+    OLLAMA_BASE_URL: ollamaOrigin.default('http://127.0.0.1:11434'),
+    OLLAMA_MODEL: aiModel.optional(),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(1).max(100_000).default(30_000),
+    AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(16_384).default(4096),
+    AI_MAX_RETRIES: z.coerce.number().int().min(0).max(4).default(2),
+    AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(10),
+    AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(1).max(100_000).default(200),
+    AI_JOB_IMPORT_ENABLED: bool(false),
+    AI_COMPANY_IMPORT_ENABLED: bool(false),
+    AI_SEO_GENERATION_ENABLED: bool(false),
+    AI_BULK_IMPORT_ENABLED: bool(false),
+    AI_AUTO_PUBLISH: bool(false),
     RESEND_API_KEY: z.string().optional(),
     MAIL_FROM: z.string().default('DharamAiTech <no-reply@jobsetu.local>')
       .transform((sender) => sender.replace(/^JobSetu(?=\s*<)/i, 'DharamAiTech')),
@@ -85,6 +126,12 @@ const schema = z
     MAIL_TRANSPORT: z.enum(['console', 'resend', 'memory']).optional(),
   })
   .superRefine((env, ctx) => {
+    if (Boolean(env.UPSTASH_REDIS_REST_URL) !== Boolean(env.UPSTASH_REDIS_REST_TOKEN)) {
+      ctx.addIssue({ code: 'custom', path: ['UPSTASH_REDIS_REST_URL'], message: 'Set the Upstash REST URL and token together' });
+    }
+    if (env.COOKIE_SAME_SITE === 'none' && !env.COOKIE_SECURE) {
+      ctx.addIssue({ code: 'custom', path: ['COOKIE_SAME_SITE'], message: 'SameSite=None requires COOKIE_SECURE=true' });
+    }
     const google = [env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET, env.GOOGLE_REDIRECT_URI];
     if (google.some(Boolean) && !google.every(Boolean)) {
       ctx.addIssue({
@@ -94,8 +141,9 @@ const schema = z
       });
     }
     if (env.NODE_ENV !== 'production') return;
-    if (!env.MONGODB_URI) {
-      ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Required in production' });
+    const atlas = env.MONGODB_URI && URL.canParse(env.MONGODB_URI) ? new URL(env.MONGODB_URI) : null;
+    if (atlas?.protocol !== 'mongodb+srv:' || !atlas.hostname.endsWith('.mongodb.net') || !/^\/[^/]+$/.test(atlas.pathname)) {
+      ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Set a MongoDB Atlas mongodb+srv URI with the existing database name' });
     }
     if (env.MONGODB_IN_MEMORY) {
       ctx.addIssue({ code: 'custom', path: ['MONGODB_IN_MEMORY'], message: 'Not allowed in production' });
@@ -105,8 +153,25 @@ const schema = z
         ctx.addIssue({ code: 'custom', path: [key], message: 'Set a strong secret in production' });
       }
     }
+    if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['JWT_REFRESH_SECRET'], message: 'Use separate access and refresh signing secrets' });
+    }
+    for (const key of ['WEB_APP_URL', 'PUBLIC_API_ORIGIN'] as const) {
+      if (!env[key]?.startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'Set the public HTTPS origin in production' });
+      }
+    }
+    if (env.CORS_ORIGINS.some((value) => !value.startsWith('https://'))) {
+      ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'Use HTTPS origins in production' });
+    }
     if (!env.RESEND_API_KEY) {
       ctx.addIssue({ code: 'custom', path: ['RESEND_API_KEY'], message: 'Required in production (verification and reset emails)' });
+    }
+    if (env.MAIL_FROM.endsWith('@jobsetu.local>')) {
+      ctx.addIssue({ code: 'custom', path: ['MAIL_FROM'], message: 'Set a sender on your verified Resend domain' });
+    }
+    if (env.MAIL_TRANSPORT && env.MAIL_TRANSPORT !== 'resend') {
+      ctx.addIssue({ code: 'custom', path: ['MAIL_TRANSPORT'], message: 'Production requires the Resend transport' });
     }
     if (!env.COOKIE_SECURE) {
       ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'Must be true in production' });
@@ -131,7 +196,8 @@ export const env = {
   isProduction: data.NODE_ENV === 'production',
   isTest: data.NODE_ENV === 'test',
   isDevelopment: data.NODE_ENV === 'development',
-  corsOrigins: data.CORS_ORIGINS.length ? data.CORS_ORIGINS : [data.WEB_APP_URL],
+  corsOrigins: [...new Set([data.WEB_APP_URL, ...data.CORS_ORIGINS])],
+  cookieSameSite: data.COOKIE_SAME_SITE ?? (data.COOKIE_SECURE ? 'none' : 'lax'),
   usingDevSecrets: data.JWT_ACCESS_SECRET.startsWith(DEV_SECRET),
   googleEnabled: Boolean(data.GOOGLE_CLIENT_ID && data.GOOGLE_CLIENT_SECRET && data.GOOGLE_REDIRECT_URI),
   mailTransport:

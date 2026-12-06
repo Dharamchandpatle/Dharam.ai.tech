@@ -5,6 +5,7 @@ import { ApiError } from '../utils/api-error';
 import { newJobSlug } from '../utils/strings';
 import { recordAudit } from './audit.service';
 import { buildSearchText } from './job-search-text';
+import { withRequestLeases } from './request-lease.service';
 import { dedupeKeysForJob } from './import/job-keys';
 import { startOfTodayIST } from '../repositories/job.repository';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
@@ -48,71 +49,76 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
     applyUrl: input.applyUrl,
     locations: locationDocs.map((l) => l._id),
   });
-  const matches = await findByKeys(keys);
-  if (matches.length) {
-    throw new ApiError(409, 'CONFLICT', 'A listing that looks the same already exists. Open it, or change the title, link or company if this is a different role.', matches.map((m) => ({ path: 'title', message: `Possible duplicate: ${m.title} (${m.reason})` })));
-  }
+  return withRequestLeases('admin.job.create', [
+    ['listing', keys.companyKey, keys.titleKey, keys.locationKey], ['slug', slug],
+    ...(keys.urlKey ? [['application', keys.urlKey]] : []),
+  ], async () => {
+    const matches = await findByKeys(keys);
+    if (matches.length) {
+      throw new ApiError(409, 'CONFLICT', 'A listing that looks the same already exists. Open it, or change the title, link or company if this is a different role.', matches.map((m) => ({ path: 'title', message: `Possible duplicate: ${m.title} (${m.reason})` })));
+    }
 
-  const locationNames = await Location.find({ _id: { $in: locationDocs.map((l) => l._id) } }).select('name').lean<{ name: string }[]>();
-  const skillNames = await Skill.find({ _id: { $in: skillDocs.map((s) => s._id) } }).select('name').lean<{ name: string }[]>();
-  const job = await Job.create({
-    title: input.title,
-    slug,
-    company: input.companyId,
-    companyName: company.name,
-    category: input.categoryId,
-    locations: locationDocs.map((l) => l._id),
-    skills: skillDocs.map((s) => s._id),
-    jobType: input.jobType,
-    workMode: input.workMode,
-    experienceLevel: input.experienceLevel,
-    sector: input.sector,
-    description: input.description,
-    experience: input.experience, salary: input.salary, openings: input.openings, batches: input.batches,
-    educationLevels: input.educationLevels, responsibilities: input.responsibilities, requirements: input.requirements,
-    qualifications: input.qualifications, benefits: input.benefits, seo: input.seo,
-    applyMethod: input.applyUrl ? 'external' : 'email',
-    applyUrl: input.applyUrl,
-    applyEmail: input.applyEmail,
-    lastDateToApply: lastDate,
-    status,
-    postedAt: status === 'published' ? new Date() : null,
-    publishAt: status === 'draft' ? publishAt : null,
-    source: 'admin',
-    createdBy: { kind: 'Admin', id: actor.id },
-    attribution: {
-      verification: 'unverified',
-      verifiedBy: null,
-      verifiedAt: null,
-      sourceId: null,
-      sourceName: 'Admin entry',
-      sourceIdentifier: null,
-      sourceUrl: input.officialSourceUrl ?? null,
-      importedAt: null,
-      lastSeenInSourceAt: null,
-      editedBy: actor.id,
-      applicationUrlStatus: 'unchecked',
-      applicationUrlCheckedAt: null,
-      applicationUrlFailures: 0,
-    },
-    dedupe: keys,
-    searchText: buildSearchText({
+    const locationNames = await Location.find({ _id: { $in: locationDocs.map((l) => l._id) } }).select('name').lean<{ name: string }[]>();
+    const skillNames = await Skill.find({ _id: { $in: skillDocs.map((s) => s._id) } }).select('name').lean<{ name: string }[]>();
+    const job = await Job.create({
       title: input.title,
+      slug,
+      company: input.companyId,
       companyName: company.name,
-      categoryName: category?.name ?? null,
-      skillNames: skillNames.map((s) => s.name),
-      locationNames: locationNames.map((l) => l.name),
-      tags: [],
-    }),
-  });
-  await recordAudit({
-    actor: { kind: 'Admin', id: actor.id, email: actor.email },
-    action: 'job.create',
-    resource: { type: 'Job', id: job._id },
-    changes: { after: { title: job.title, status, verification: 'unverified' } },
-    context,
-  });
-  return { id: String(job._id), slug: job.slug, status: job.status, verification: 'unverified' as const };
+      category: input.categoryId,
+      locations: locationDocs.map((l) => l._id),
+      skills: skillDocs.map((s) => s._id),
+      jobType: input.jobType,
+      workMode: input.workMode,
+      experienceLevel: input.experienceLevel,
+      sector: input.sector,
+      description: input.description,
+      experience: input.experience, salary: input.salary, openings: input.openings, batches: input.batches,
+      educationLevels: input.educationLevels, responsibilities: input.responsibilities, requirements: input.requirements,
+      qualifications: input.qualifications, benefits: input.benefits, seo: input.seo,
+      applyMethod: input.applyUrl ? 'external' : 'email',
+      applyUrl: input.applyUrl,
+      applyEmail: input.applyEmail,
+      lastDateToApply: lastDate,
+      status,
+      postedAt: status === 'published' ? new Date() : null,
+      publishAt: status === 'draft' ? publishAt : null,
+      source: 'admin',
+      createdBy: { kind: 'Admin', id: actor.id },
+      attribution: {
+        verification: 'unverified',
+        verifiedBy: null,
+        verifiedAt: null,
+        sourceId: null,
+        sourceName: 'Admin entry',
+        sourceIdentifier: null,
+        sourceUrl: input.officialSourceUrl ?? null,
+        importedAt: null,
+        lastSeenInSourceAt: null,
+        editedBy: actor.id,
+        applicationUrlStatus: 'unchecked',
+        applicationUrlCheckedAt: null,
+        applicationUrlFailures: 0,
+      },
+      dedupe: keys,
+      searchText: buildSearchText({
+        title: input.title,
+        companyName: company.name,
+        categoryName: category?.name ?? null,
+        skillNames: skillNames.map((s) => s.name),
+        locationNames: locationNames.map((l) => l.name),
+        tags: [],
+      }),
+    });
+    await recordAudit({
+      actor: { kind: 'Admin', id: actor.id, email: actor.email },
+      action: 'job.create',
+      resource: { type: 'Job', id: job._id },
+      changes: { after: { title: job.title, status, verification: 'unverified' } },
+      context,
+    });
+    return { id: String(job._id), slug: job.slug, status: job.status, verification: 'unverified' as const };
+  }, 'A matching job is already being saved. Wait before trying again.');
 }
 
 /** Live listings that share the same apply link, or the same company, title and city. */

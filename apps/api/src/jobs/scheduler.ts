@@ -12,6 +12,7 @@ import { campaignService } from '../services/notifications/campaigns.service';
 import { newsletterService } from '../services/notifications/newsletter.service';
 
 const timers: NodeJS.Timeout[] = [];
+const active = new Set<Promise<unknown>>();
 
 export const isSchedulerRunning = () => timers.length > 0;
 
@@ -51,10 +52,8 @@ async function runAlerts() {
 
 /** Each task runs at most once at a time in this process and records its latest completed result. */
 function every(name: string, minutes: number, task: () => Promise<unknown>) {
-  let running = false;
+  let pending: Promise<unknown> | undefined;
   async function tick() {
-    if (running) return;
-    running = true;
     const started = performance.now();
     let status: 'succeeded' | 'failed' = 'succeeded';
     try {
@@ -71,14 +70,22 @@ function every(name: string, minutes: number, task: () => Promise<unknown>) {
       } }, { upsert: true });
     } catch {
       logger.warn({ task: name }, 'Could not record scheduled task result');
-    } finally {
-      running = false;
     }
   }
   const interval = minutes * 60_000;
-  const claim = () => { void runWhenDue(name, interval, tick).catch((err) => logger.error({ task: name, err }, 'Scheduled task lock failed')); };
+  const claim = () => {
+    if (pending) return;
+    const run = runWhenDue(name, interval, tick)
+      .catch((err) => logger.error({ task: name, err }, 'Scheduled task lock failed'))
+      .finally(() => {
+        pending = undefined;
+        active.delete(run);
+      });
+    active.add(run);
+    pending = run;
+  };
   claim();
-  const timer = setInterval(claim, interval);
+  const timer = setInterval(claim, Math.min(interval, 60_000));
   timer.unref();
   timers.push(timer);
 }
@@ -94,6 +101,7 @@ export function startScheduler(): void {
   every('Weekly jobs digest', 10, () => newsletterService.queueWeekly());
 }
 
-export function stopScheduler(): void {
+export async function stopScheduler(): Promise<void> {
   timers.splice(0).forEach(clearInterval);
+  await Promise.all(active);
 }

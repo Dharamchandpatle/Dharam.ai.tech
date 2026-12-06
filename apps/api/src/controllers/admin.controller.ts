@@ -22,6 +22,7 @@ import {
   jobBulkPermission,
 } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
+import { env } from '../config/env';
 import { z } from 'zod';
 import { hasPermission } from '../utils/permissions';
 import { ApiError } from '../utils/api-error';
@@ -65,7 +66,7 @@ export const adminController = {
     const staff = res.locals.staff;
     if (!staff) throw ApiError.unauthorized();
     res.setHeader('Cache-Control', 'no-store');
-    sendSuccess(res, { roleSlug: staff.roleSlug, perms: staff.perms });
+    sendSuccess(res, { roleSlug: staff.roleSlug, perms: staff.perms, jobReviewRequired: env.REQUIRE_STAFF_JOB_REVIEW });
   },
 
   // ---------- jobs ----------

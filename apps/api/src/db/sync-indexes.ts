@@ -1,7 +1,6 @@
 /**
- * Index "migration": makes MongoDB indexes match the Mongoose schemas exactly
- * (creates missing, drops stale). Run on deploy with MONGODB_AUTO_INDEX=false in production:
- *   npm run db:indexes
+ * Create missing schema indexes with --create-only (used in Render pre-deploy).
+ * Without that flag, reconcile the schema and drop stale indexes for operator use.
  */
 import mongoose from 'mongoose';
 import { connectDatabase, disconnectDatabase } from '../config/database';
@@ -12,9 +11,16 @@ import { syncRbac } from './rbac';
 async function main() {
   await connectDatabase();
   try {
+    const createOnly = process.argv.includes('--create-only');
     for (const name of mongoose.modelNames()) {
-      const dropped = await mongoose.model(name).syncIndexes();
-      logger.info({ model: name, dropped }, 'Indexes synced');
+      const model = mongoose.model(name);
+      if (createOnly) {
+        await model.createIndexes();
+        logger.info({ model: name }, 'Schema indexes ensured');
+      } else {
+        const dropped = await model.syncIndexes();
+        logger.info({ model: name, dropped }, 'Indexes synced');
+      }
     }
     // RBAC permissions/roles are system data required in every environment.
     logger.info(await syncRbac(), 'RBAC synced');
@@ -24,6 +30,6 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  logger.fatal({ err }, 'Index sync failed');
+  logger.fatal({ errorType: (err as Error).name, code: (err as { code?: number }).code }, 'Index sync failed');
   process.exitCode = 1;
 });

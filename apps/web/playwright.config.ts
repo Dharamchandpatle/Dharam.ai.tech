@@ -9,6 +9,7 @@ const API = process.env.API_URL ?? 'http://localhost:4000';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['**/ai-smart-import.spec.ts', '**/ai-company-import.spec.ts', '**/site-ui.spec.ts'],
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,

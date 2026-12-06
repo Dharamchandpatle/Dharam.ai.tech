@@ -8,6 +8,7 @@ export interface AdminLink {
   label: string;
   to: string;
   permission: string;
+  alsoRequires?: string;
 }
 
 interface AdminGroup {
@@ -26,6 +27,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   ] },
   { label: 'Job management', icon: BriefcaseIcon, links: [
     link('All jobs', '/admin/jobs', 'job:read'), link('Create job', '/admin/jobs/new', 'job:create'),
+    { ...link('AI Smart Import', '/admin/jobs/ai-import', 'ai:extract_job'), alsoRequires: 'job:create' },
     link('Draft jobs', '/admin/jobs?status=draft', 'job:read'), link('Pending approval', '/admin/jobs?status=pending_review', 'job:read'),
     link('Approved jobs', '/admin/jobs?status=approved', 'job:read'),
     link('Published jobs', '/admin/jobs?status=published', 'job:read'), link('Scheduled jobs', '/admin/jobs?queue=scheduled', 'job:read'),
@@ -37,6 +39,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   ] },
   { label: 'Company management', icon: Building2Icon, links: [
     link('All companies', '/admin/companies', 'company:read'), link('Add company', '/admin/companies/new', 'company:manage'),
+    { ...link('AI Company Import', '/admin/companies/ai-import', 'ai:extract_company'), alsoRequires: 'company:update' },
     link('Verified companies', '/admin/companies?verified=true', 'company:read'), link('Pending verification', '/admin/company-verifications', 'company:read'),
     link('Featured companies', '/admin/companies?featured=true', 'company:read'),
     link('Company reports', '/admin/review?tab=reports&targetType=Company', 'report:read'),

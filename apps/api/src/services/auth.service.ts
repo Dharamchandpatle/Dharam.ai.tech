@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import type { Model, Types } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 import type { z } from 'zod';
 import {
   ERROR_CODES,
@@ -124,6 +124,7 @@ async function issueSession(
   account: AccountShape,
   ctx: RequestContext,
   family: string = crypto.randomUUID(),
+  transaction?: ClientSession,
 ): Promise<IssuedTokens> {
   const perms = kind === 'Admin' ? (await loadRole(account.role)).permissions : undefined;
   const staffCredentialVersion = kind === 'Admin' ? (account.credentialVersion ?? 0) : undefined;
@@ -131,7 +132,10 @@ async function issueSession(
   const jti = generateOpaqueToken(24);
   const accessMaxAgeMs = durationToMs(env.JWT_ACCESS_TTL);
   const refreshMaxAgeMs = durationToMs(env.JWT_REFRESH_TTL);
-  await Session.create({
+  const sub = account._id.toString();
+  const accessToken = signAccessToken({ sub, kind, perms, staffCredentialVersion, userCredentialVersion });
+  const refreshToken = signRefreshToken(sub, kind, jti, staffCredentialVersion, userCredentialVersion);
+  await new Session({
     account: account._id,
     accountModel: kind,
     tokenHash: hashToken(jti),
@@ -139,14 +143,8 @@ async function issueSession(
     expiresAt: new Date(Date.now() + refreshMaxAgeMs),
     userAgent: ctx.userAgent?.slice(0, 300) ?? null,
     ipHash: ipHash(ctx.ip),
-  });
-  const sub = account._id.toString();
-  return {
-    accessToken: signAccessToken({ sub, kind, perms, staffCredentialVersion, userCredentialVersion }),
-    refreshToken: signRefreshToken(sub, kind, jti, staffCredentialVersion, userCredentialVersion),
-    accessMaxAgeMs,
-    refreshMaxAgeMs,
-  };
+  }).save({ session: transaction });
+  return { accessToken, refreshToken, accessMaxAgeMs, refreshMaxAgeMs };
 }
 
 async function revokeAllSessions(kind: AccountKind, accountId: Types.ObjectId | string, reason: 'logout_all' | 'password_changed') {
@@ -375,7 +373,8 @@ export const authService = {
     if (session.revokedAt) {
       const withinGrace =
         session.revokedReason === 'rotated' && Date.now() - session.revokedAt.getTime() < AUTH_POLICY.rotationGraceMs;
-      if (session.revokedReason === 'rotated' && !withinGrace) {
+      if (withinGrace) throw ApiError.conflict('The session was refreshed by another request. Retry with the latest cookies.');
+      if (session.revokedReason === 'rotated') {
         await Session.updateMany(
           { family: session.family, revokedAt: null },
           { $set: { revokedAt: new Date(), revokedReason: 'reuse_detected' } },
@@ -384,13 +383,6 @@ export const authService = {
       }
       throw ApiError.unauthorized('Session expired. Please sign in again.');
     }
-
-    // Atomic claim: only one concurrent request can rotate a given token.
-    const claimed = await Session.findOneAndUpdate(
-      { _id: session._id, revokedAt: null },
-      { $set: { revokedAt: new Date(), revokedReason: 'rotated', lastUsedAt: new Date() } },
-    );
-    if (!claimed) throw ApiError.unauthorized('Session expired. Please sign in again.');
 
     const kind = payload.kind;
     const account = await MODELS[kind].findById(payload.sub).exec();
@@ -403,8 +395,17 @@ export const authService = {
     }
     assertCanSignIn(kind, account);
 
-    const tokens = await issueSession(kind, account, ctx, session.family);
-    return { account: await toAccountDTO(kind, account), tokens };
+    const details = await toAccountDTO(kind, account);
+    const tokens = await Session.db.transaction(async (transaction) => {
+      const claimed = await Session.updateOne(
+        { _id: session._id, revokedAt: null },
+        { $set: { revokedAt: new Date(), revokedReason: 'rotated', lastUsedAt: new Date() } },
+        { session: transaction },
+      );
+      if (!claimed.matchedCount) throw ApiError.conflict('The session changed during refresh. Retry with the latest cookies.');
+      return issueSession(kind, account, ctx, session.family, transaction);
+    });
+    return { account: details, tokens };
   },
 
   /** Revokes the presented refresh token. Idempotent; never throws for bad tokens. */

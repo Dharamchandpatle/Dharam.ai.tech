@@ -24,12 +24,10 @@ export const healthService = {
     } else {
       try {
         checks.database = { status: 'up', latencyMs: await pingDatabase() };
-      } catch (err) {
-        checks.database = { status: 'down', message: (err as Error).message };
+      } catch {
+        checks.database = { status: 'down', message: 'Database ping failed' };
       }
     }
-
-    // Cloudinary / Redis / email checks are added here as each integration is implemented.
 
     return {
       status: checks.database.status === 'up' ? 'ok' : 'down',

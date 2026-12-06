@@ -1,0 +1,63 @@
+.water-wave-loader {
+  --wave-size: 24px;
+  display: inline-block;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--wave-size);
+  height: var(--wave-size);
+  overflow: hidden;
+  isolation: isolate;
+  vertical-align: middle;
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-radius: 50%;
+  color: var(--primary, #ef6268);
+  background: color-mix(in srgb, var(--background, #f8fafc) 88%, currentColor);
+}
+
+.water-wave-loader[data-size="16"] { --wave-size: 16px; }
+.water-wave-loader[data-size="40"] { --wave-size: 40px; }
+.water-wave-loader[data-size="56"] { --wave-size: 56px; }
+
+.water-wave-loader::before,
+.water-wave-loader::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 174%;
+  height: 174%;
+  border-radius: 41%;
+  background: currentColor;
+  transform: translateX(-50%) rotate(0.075turn);
+}
+
+.water-wave-loader::before {
+  top: 42%;
+  opacity: 0.46;
+}
+
+.water-wave-loader::after {
+  opacity: 0.88;
+  transform: translateX(-50%) rotate(-0.06turn);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .water-wave-loader::before { animation: water-wave-spin 3.8s linear infinite; }
+  .water-wave-loader::after { animation: water-wave-spin 2.6s linear infinite reverse; }
+}
+
+@keyframes water-wave-spin {
+  from { transform: translateX(-50%) rotate(0turn); }
+  to { transform: translateX(-50%) rotate(1turn); }
+}
+
+.app-startup-loading {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  background: var(--background, #f8fafc);
+}
+
+body:has(> #root > .app-startup-loading) { margin: 0; }
+.dark .app-startup-loading { background: var(--background, #0f172a); }

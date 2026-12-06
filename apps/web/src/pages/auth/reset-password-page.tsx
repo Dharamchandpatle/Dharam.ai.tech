@@ -67,7 +67,7 @@ export default function ResetPasswordPage() {
           <FormField id="confirm" label="Confirm new password" error={errors.confirm?.message}>
             <PasswordInput autoComplete="new-password" {...form.register('confirm')} {...fieldAria('confirm', errors.confirm?.message)} />
           </FormField>
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" loading={isSubmitting}>
             {isSubmitting ? 'Saving…' : 'Update password'}
           </Button>
         </form>

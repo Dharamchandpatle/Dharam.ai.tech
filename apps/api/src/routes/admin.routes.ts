@@ -36,6 +36,7 @@ import { createLimiter } from '../middleware/rate-limit';
 import { hasPermission } from '../utils/permissions';
 import { ApiError } from '../utils/api-error';
 import { adminCmsRouter } from './cms.routes';
+import { adminAiRouter } from './admin-ai.routes';
 
 /**
  * Staff console API, mounted at `/api/v1/admin`. Every route runs three checks in order: a valid Admin session, an
@@ -63,6 +64,7 @@ adminRouter.delete('/media/:id', requirePermission('setting:configure'), mediaCo
 adminRouter.use('/companies', adminCompaniesRouter);
 adminRouter.use('/articles', adminArticleRouter);
 adminRouter.use('/cms', adminCmsRouter);
+adminRouter.use('/ai', adminAiRouter);
 adminRouter.use('/categories', catalogRouter('category', 'category'));
 adminRouter.use('/skills', catalogRouter('skill', 'skill'));
 adminRouter.use('/locations', catalogRouter('location', 'location'));

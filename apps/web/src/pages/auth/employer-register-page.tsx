@@ -65,7 +65,7 @@ export default function EmployerRegisterPage() {
         <FormField id="password" label="Password" error={errors.password?.message} hint={PASSWORD_HINT}>
           <PasswordInput autoComplete="new-password" {...form.register('password')} {...fieldAria('password', errors.password?.message, PASSWORD_HINT)} />
         </FormField>
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" className="w-full" loading={isSubmitting}>
           {isSubmitting ? 'Submitting…' : 'Register company'}
         </Button>
       </form>

@@ -7,10 +7,10 @@ Use `/admin/integrations` for configured/active status and `/admin/health` for t
 | MongoDB Atlas | `MONGODB_URI`, `MONGODB_IN_MEMORY=false` in `apps/api/.env` | Persistent API database. Confirm the database name in `/admin/health`; use `db:indexes` after deployment. |
 | Resend | `RESEND_API_KEY`, `MAIL_FROM` | Live email when `MAIL_TRANSPORT=resend`; development may use console or memory transport. |
 | Cloudinary | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Configuration is detected; provider is not active in the current media storage service. Do not assume a configured key enables cloud uploads. |
-| Redis | `REDIS_URL` | Configuration is detected; no Redis client is wired to current background tasks. The scheduler uses MongoDB task leases. |
+| Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional shared rate limits for the API, authentication and search. The scheduler and sessions use MongoDB. |
 | Google OAuth | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Enabled when all three are set. |
 | Google Analytics | `VITE_GA_MEASUREMENT_ID` in the web build | Client-side analytics tag; status reflects the built frontend environment. |
 | Search Console | `VITE_GOOGLE_SITE_VERIFICATION` in the web build | Verification tag only; no Search Console API connection. |
 | Backups | `BACKUP_DIR` on the API host | Archive inventory and gzip integrity check. Backup and restore commands are operator CLI workflows; there is no web restore control. |
 
-Keep secrets in host environment variables or a secret manager. Never put them in `VITE_` variables, Postman files or commits. See `DEPLOYMENT_GUIDE.md` for domain, CORS and cookie configuration, `NOTIFICATIONS.md` for mail delivery, and `JOB_IMPORT.md` for source setup.
+Keep secrets in host environment variables or a secret manager. See [Production deployment](PRODUCTION_DEPLOYMENT_GUIDE.md) for environment and domain setup, `NOTIFICATIONS.md` for mail delivery, and `JOB_IMPORT.md` for source setup.

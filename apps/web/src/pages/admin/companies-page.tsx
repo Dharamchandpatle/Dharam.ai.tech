@@ -1,21 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { COMPANY_SIZES, COMPANY_TYPES, companyCreateSchema, companyUpdateSchema, type CompanyDTO } from '@jobsetu/shared';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { AdminPagination, AdminSearchField, AdminTable, humanize, MutationFeedback, QueryContent, useAdminFilters } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
-import { MediaPicker } from '@/components/admin/media-picker';
-import { useAdminToast } from '@/components/admin/admin-toast';
+import { CompanyForm } from '@/components/admin/company-form';
+import type { ManagedCompany } from '@/components/admin/company-form-fields';
+import { JobCatalogPicker } from '@/components/admin/job-catalog-picker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input, Select, Textarea } from '@/components/ui/form-controls';
+import { Input, Select } from '@/components/ui/form-controls';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { formatDate } from '@/lib/format';
-import { ApiRequestError } from '@/services/api-client';
+import type { AiCompanyResult } from '@/services/admin-ai.service';
 import { workspaceService as api } from '@/services/admin-workspace.service';
-
-type ManagedCompany = CompanyDTO & { archived?: boolean; historicalJobs?: number; socialLinks?: { linkedin?: string | null; twitter?: string | null; officialProfile?: string | null } };
 
 export function CompaniesPage() {
   const { params, page, setFilter } = useAdminFilters();
@@ -32,7 +30,10 @@ export function CompaniesPage() {
   });
   const list = useQuery({ queryKey: ['admin', 'company-directory', page, q, verified, featured, archived], queryFn: () => api.list<ManagedCompany>('/companies', { q, page, verified: verified || undefined, featured: featured || undefined, archived }) });
   return <>
-    <PageHeader title="Companies" description="Manage company profiles and verification." actions={can('company:manage') && <Button asChild><Link to="/admin/companies/new">Add company</Link></Button>} />
+    <PageHeader title="Companies" description="Manage company profiles and verification." actions={<>
+      {can('ai:extract_company') && can('company:update') && <Button variant="outline" asChild><Link to="/admin/companies/ai-import">AI Company Import</Link></Button>}
+      {can('company:manage') && <Button asChild><Link to="/admin/companies/new">Add company</Link></Button>}
+    </>} />
     <div className="mb-4 flex flex-wrap gap-3">
       <AdminSearchField label="Search companies" query={q} onChange={(value) => setFilter('q', value)} />
       <Select className="w-auto" aria-label="Company inventory" value={archived ? 'true' : ''} onChange={(event) => setFilter('archived', event.target.value)}>
@@ -69,96 +70,37 @@ export function CompaniesPage() {
   </>;
 }
 
-export function CompanyEditorPage({ create = false }: { create?: boolean }) {
+export function CompanyEditorPage({ create = false, smartImport = false }: { create?: boolean; smartImport?: boolean }) {
   const { id } = useParams();
-  const row = useQuery({ queryKey: ['admin', 'company-detail', id], queryFn: () => api.read<ManagedCompany>(`/companies/${id}`), enabled: !create && Boolean(id) });
-  if (create) return <CompanyForm />;
-  return <QueryContent query={row}>{row.data && <CompanyForm company={row.data} key={row.data.id} />}</QueryContent>;
-}
-
-function CompanyForm({ company }: { company?: ManagedCompany }) {
-  const navigate = useNavigate();
-  const qc = useQueryClient();
   const { can } = useAdminPerms();
-  const toast = useAdminToast();
-  const [removed, setRemoved] = useState(false);
-  const [logo, setLogo] = useState(company?.logoUrl ?? '');
-  const [cover, setCover] = useState(company?.coverUrl ?? '');
-  const save = useMutation({
-    mutationFn: async (data: FormData) => {
-      const nullable = (field: string) => String(data.get(field) ?? '').trim() || null;
-      const body = {
-        name: nullable('name') ?? '', type: nullable('type'), website: nullable('website'), industry: nullable('industry'),
-        headquarters: nullable('headquarters'), description: nullable('description'), logoUrl: nullable('logoUrl'),
-        slug: nullable('slug') ?? undefined, size: nullable('size'), foundedYear: nullable('foundedYear') ? Number(nullable('foundedYear')) : null,
-        careersUrl: nullable('careersUrl'), coverUrl: nullable('coverUrl'),
-        officeLocations: String(data.get('officeLocations') ?? '').split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean),
-        socialLinks: { linkedin: nullable('linkedin'), twitter: nullable('twitter'), officialProfile: nullable('officialProfile') },
-        seo: { metaTitle: nullable('metaTitle'), metaDescription: nullable('metaDescription') },
-        ...(can('company:manage') && { isVerified: data.has('verified'), isFeatured: data.has('featured') }),
-        ...(data.has('confirmNotDuplicate') && { confirmNotDuplicate: true }),
-      };
-      const parsed = (company ? companyUpdateSchema : companyCreateSchema).safeParse(body);
-      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message);
-      return api.write<ManagedCompany>(company ? `/companies/${company.id}` : '/companies', company ? 'PATCH' : 'POST', parsed.data);
-    },
-    onSuccess: async (data) => {
-      qc.setQueryData(['admin', 'company-detail', data.id], data);
-      await qc.invalidateQueries({ queryKey: ['admin', 'company-directory'] });
-      toast(company ? 'Company changes saved.' : 'Company added.');
-      if (!company) navigate('/admin/companies');
-    },
+  const [target, setTarget] = useState<{ id?: string; result: AiCompanyResult | null } | null>(null);
+  const [selected, setSelected] = useState('');
+  const companyId = target ? target.id : create ? undefined : id;
+  const canEdit = can('company:read') && can('company:update');
+  const row = useQuery({
+    queryKey: ['admin', 'company-detail', companyId],
+    queryFn: () => api.read<ManagedCompany>('/companies/' + companyId),
+    enabled: Boolean(companyId),
   });
-  const remove = useMutation({ mutationFn: () => api.write(`/companies/${company?.id}`, 'DELETE'), onSuccess: async () => {
-    await qc.invalidateQueries({ queryKey: ['admin', 'company-directory'] }); navigate('/admin/companies');
-  } });
-  return <>
-    <PageHeader title={company ? 'Edit company' : 'Add company'} actions={<Button asChild variant="outline"><Link to="/admin/companies">All companies</Link></Button>} />
-    <Card className="max-w-4xl p-4 sm:p-6">
-      <form onSubmit={(event) => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)); }} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-sm font-medium">Company name<Input name="name" defaultValue={company?.name} required minLength={2} maxLength={120} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Profile URL slug<Input name="slug" defaultValue={company?.slug} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={160} placeholder="Generated from company name" /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Company type<Select name="type" defaultValue={company?.type ?? 'private'}>{COMPANY_TYPES.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}</Select></label>
-          <label className="grid gap-1.5 text-sm font-medium">Website<Input name="website" type="url" defaultValue={company?.website ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Careers website<Input name="careersUrl" type="url" defaultValue={company?.careersUrl ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Industry<Input name="industry" maxLength={80} defaultValue={company?.industry ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Headquarters<Input name="headquarters" maxLength={120} defaultValue={company?.headquarters ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Company size<Select name="size" defaultValue={company?.size ?? ''}>
-            <option value="">Unspecified</option>{COMPANY_SIZES.map((size) => <option value={size} key={size}>{size} employees</option>)}
-          </Select></label>
-          <label className="grid gap-1.5 text-sm font-medium">Founded year<Input type="number" name="foundedYear" min={1800} max={2100} defaultValue={company?.foundedYear ?? ''} /></label>
-          <div>
-            <label className="grid gap-1.5 text-sm font-medium">Logo URL<Input name="logoUrl" value={logo} onChange={(event) => setLogo(event.target.value)} /></label>
-            <MediaPicker onSelect={setLogo} />
-          </div>
-          <div>
-            <label className="grid gap-1.5 text-sm font-medium">Cover image URL<Input name="coverUrl" value={cover} onChange={(event) => setCover(event.target.value)} /></label>
-            <MediaPicker onSelect={setCover} />
-          </div>
-          <label className="grid gap-1.5 text-sm font-medium">LinkedIn<Input type="url" name="linkedin" defaultValue={company?.socialLinks?.linkedin ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">X / Twitter<Input type="url" name="twitter" defaultValue={company?.socialLinks?.twitter ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Other official profile<Input type="url" name="officialProfile" defaultValue={company?.socialLinks?.officialProfile ?? ''} /></label>
-          <label className="grid gap-1.5 text-sm font-medium">SEO title<Input name="metaTitle" maxLength={70} defaultValue={company?.seo?.metaTitle ?? ''} /></label>
-        </div>
-        <label className="grid gap-1.5 text-sm font-medium">SEO description<Textarea name="metaDescription" maxLength={170} rows={2} defaultValue={company?.seo?.metaDescription ?? ''} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Office locations (one per line)<Textarea name="officeLocations" rows={3} defaultValue={company?.officeLocations?.join('\n') ?? ''} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Description<Textarea name="description" rows={5} maxLength={5000} defaultValue={company?.description ?? ''} /></label>
-        {can('company:manage') && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="verified" defaultChecked={company?.isVerified} /> Verified identity</label>}
-        {can('company:manage') && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="featured" defaultChecked={company?.isFeatured} /> Feature on the homepage while hiring</label>}
-        {save.error instanceof ApiRequestError && save.error.status === 409 && save.error.details?.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="confirmNotDuplicate" /> I checked that this is a different company.</label>}
-        <MutationFeedback error={save.error ?? remove.error} />
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={save.isPending || remove.isPending}>{save.isPending ? 'Saving…' : 'Save company'}</Button>
-          {company && can('company:manage') && <Button type="button" variant="outline" onClick={() => setRemoved(!removed)}>Archive company</Button>}
-        </div>
-        {removed && <div className="space-y-2 rounded-lg border border-destructive/30 p-3" role="group" aria-label="Confirm company removal">
-          <p className="text-sm">Archive this company profile? Close or unschedule its listings first.</p>
-          <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>Confirm archive</Button>
-        </div>}
-      </form>
-    </Card>
+  const reviewExisting = smartImport && canEdit ? (nextId: string, result: AiCompanyResult | null) => {
+    setTarget({ id: nextId, result });
+    setSelected(nextId);
+  } : undefined;
+  const picker = (result: AiCompanyResult | null) => smartImport && canEdit && <Card className="max-w-4xl space-y-3 p-4 sm:p-6">
+    <JobCatalogPicker entity="companies" label="Existing company (optional)" initial={selected} key={companyId ?? 'new'}
+      onSelect={([id]) => setSelected(id ?? '')} />
+    <Button type="button" variant="outline" disabled={!selected || selected === companyId}
+      onClick={() => reviewExisting?.(selected, result)}>Open selected company</Button>
+  </Card>;
+  if (companyId) return <QueryContent query={row}>{row.data && <CompanyForm key={row.data.id} company={row.data} smartImport={smartImport}
+    carriedResult={target?.result} onReviewCompany={reviewExisting} targetPicker={picker}
+    onNewCompany={smartImport && can('company:manage') ? (result) => { setSelected(''); setTarget({ result }); } : undefined} />}</QueryContent>;
+  if (!can('company:manage')) return <>
+    <PageHeader title="AI Company Import" description="Choose an existing company to review." />
+    {picker(null)}
   </>;
+  return <CompanyForm key="new" smartImport={smartImport} carriedResult={target?.result}
+    onReviewCompany={reviewExisting} targetPicker={picker} />;
 }
 
 interface Verification {

@@ -6,33 +6,42 @@ services:
     plan: starter
     region: singapore
     rootDir: .
-    buildCommand: npm ci && npm run build -w @jobsetu/api
-    # Index "migration" + RBAC sync before the new version takes traffic.
-    preDeployCommand: node apps/api/dist/db/sync-indexes.js
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev --workspace @jobsetu/api --workspace @jobsetu/shared --include-workspace-root && npm run typecheck -w @jobsetu/api && npm run build -w @jobsetu/api
+    # Create missing indexes and sync system RBAC before serving traffic.
+    preDeployCommand: node apps/api/dist/db/sync-indexes.js --create-only
     startCommand: node apps/api/dist/server.js
     healthCheckPath: /health/ready
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 20.19.4
+        value: ">=22.0.0 <23.0.0"
+      - key: MONGOMS_DISABLE_POSTINSTALL
+        value: "true"
       - key: TRUST_PROXY
         value: "1"
       - key: MONGODB_AUTO_INDEX
         value: "false"
+      - key: MONGODB_IN_MEMORY
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
+      - key: COOKIE_SAME_SITE
+        value: lax
       - key: MONGODB_URI
         sync: false
       - key: WEB_APP_URL
         sync: false
-      - key: CORS_ORIGINS
+      - key: PUBLIC_API_ORIGIN
         sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: MAIL_FROM
         sync: false
+      - key: MAIL_TRANSPORT
+        value: resend
       - key: JWT_ACCESS_SECRET
-        generateValue: true
+        sync: false
       - key: JWT_REFRESH_SECRET
-        generateValue: true
+        sync: false

@@ -10,5 +10,5 @@ export function useAdminPerms() {
   const me = useQuery({ queryKey: ['admin', 'me'], queryFn: () => adminService.me(), staleTime: 60_000 });
   const perms = me.data?.perms ?? [];
   const can = (permission: string) => hasPermission(perms, permission);
-  return { perms, can, loading: me.isPending, error: me.isError, roleSlug: me.data?.roleSlug ?? null };
+  return { perms, can, loading: me.isPending, error: me.isError, roleSlug: me.data?.roleSlug ?? null, jobReviewRequired: me.data?.jobReviewRequired ?? false };
 }

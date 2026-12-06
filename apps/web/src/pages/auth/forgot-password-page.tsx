@@ -43,7 +43,7 @@ export default function ForgotPasswordPage() {
           <FormField id="email" label="Email" error={errors.email?.message}>
             <Input type="email" autoComplete="email" {...form.register('email')} {...fieldAria('email', errors.email?.message)} />
           </FormField>
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" loading={isSubmitting}>
             {isSubmitting ? 'Sending…' : 'Send reset link'}
           </Button>
         </form>

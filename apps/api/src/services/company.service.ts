@@ -23,6 +23,7 @@ import { buildJobFilter, combineFilter } from './job-filter';
 import { computeFacets } from './job-facets';
 import { resolvers } from './job.service';
 import { toCompany } from './mappers';
+import { withRequestLeases } from './request-lease.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 type Actor = AuditEntry['actor'];
@@ -198,26 +199,32 @@ export const companyService = {
 
   /** Admin: create. Stops on possible duplicates unless the caller confirms they are different companies. */
   async create(input: CompanyCreateInput, actor: Actor, context: Context) {
-    const duplicates = await this.findDuplicates({ name: input.name, website: input.website ?? null });
-    if (duplicates.length && !input.confirmNotDuplicate) {
-      throw new ApiError(
-        409,
-        'CONFLICT',
-        'A company with this name or website may already exist.',
-        duplicates.map((d) => ({ path: 'name', message: `Possible duplicate: ${d.name} (${d.reason === 'same-name' ? 'same name' : 'same website'})` })),
-      );
-    }
     const slug = input.slug ?? slugify(input.name);
-    if (await companyRepository.findBySlug(slug)) throw ApiError.conflict('A company with this URL slug already exists.');
-    const { confirmNotDuplicate: _confirmed, logoUrl, coverUrl, ...rest } = input;
-    const doc = await companyRepository.create({
-      ...rest,
-      slug,
-      logo: logoUrl ? { url: logoUrl, publicId: `external:${slug}` } : null,
-      cover: coverUrl ? { url: coverUrl, publicId: `cover:${slug}` } : null,
-    } as Partial<ICompany>);
-    await recordAudit({ actor, action: 'company.create', resource: { type: 'Company', id: doc._id }, changes: { after: { ...rest, slug, logoUrl, coverUrl } }, context });
-    return toCompany(doc.toObject() as never, 0);
+    const host = websiteHost(input.website);
+    return withRequestLeases('admin.company.create', [
+      ['name', companyNameKey(input.name) || input.name.toLowerCase()], ['slug', slug],
+      ...(host ? [['website', host]] : []),
+    ], async () => {
+      const duplicates = await this.findDuplicates({ name: input.name, website: input.website ?? null });
+      if (duplicates.length && !input.confirmNotDuplicate) {
+        throw new ApiError(
+          409,
+          'CONFLICT',
+          'A company with this name or website may already exist.',
+          duplicates.map((d) => ({ path: 'name', message: `Possible duplicate: ${d.name} (${d.reason === 'same-name' ? 'same name' : 'same website'})` })),
+        );
+      }
+      if (await companyRepository.findBySlug(slug)) throw ApiError.conflict('A company with this URL slug already exists.');
+      const { confirmNotDuplicate: _confirmed, logoUrl, coverUrl, ...rest } = input;
+      const doc = await companyRepository.create({
+        ...rest,
+        slug,
+        logo: logoUrl ? { url: logoUrl, publicId: `external:${slug}` } : null,
+        cover: coverUrl ? { url: coverUrl, publicId: `cover:${slug}` } : null,
+      } as Partial<ICompany>);
+      await recordAudit({ actor, action: 'company.create', resource: { type: 'Company', id: doc._id }, changes: { after: { ...rest, slug, logoUrl, coverUrl } }, context });
+      return toCompany(doc.toObject() as never, 0);
+    }, 'A matching company is already being saved. Wait before trying again.');
   },
 
   /** Admin: partial update. Verification changes are authorised by the route, not here. */

@@ -122,7 +122,7 @@ export const authController = {
       setAuthCookies(res, tokens);
       sendSuccess(res, { account });
     } catch (err) {
-      clearAuthCookies(res);
+      if (err instanceof ApiError && [401, 403].includes(err.statusCode)) clearAuthCookies(res);
       throw err;
     }
   },
@@ -135,11 +135,15 @@ export const authController = {
     res.setHeader('Cache-Control', 'no-store');
     const access = req.cookies?.[COOKIE_NAMES.access] as string | undefined;
     if (access) {
-      try {
-        const payload = verifyAccessToken(access);
-        return sendSuccess(res, { account: await authService.me(payload.kind, payload.sub, payload.staffCredentialVersion, payload.userCredentialVersion) });
-      } catch {
-        // fall through to refresh
+      const payload = (() => {
+        try { return verifyAccessToken(access); } catch { return null; }
+      })();
+      if (payload) {
+        try {
+          return sendSuccess(res, { account: await authService.me(payload.kind, payload.sub, payload.staffCredentialVersion, payload.userCredentialVersion) });
+        } catch (err) {
+          if (!(err instanceof ApiError) || ![401, 403].includes(err.statusCode)) throw err;
+        }
       }
     }
     if (refreshCookie(req)) {
@@ -147,7 +151,8 @@ export const authController = {
         const { account, tokens } = await authService.refresh(refreshCookie(req), ctxOf(req, res));
         setAuthCookies(res, tokens);
         return sendSuccess(res, { account });
-      } catch {
+      } catch (err) {
+        if (!(err instanceof ApiError) || ![401, 403].includes(err.statusCode)) throw err;
         clearAuthCookies(res);
       }
     }

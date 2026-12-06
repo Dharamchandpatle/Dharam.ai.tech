@@ -59,18 +59,23 @@ export function onSessionExpired(listener: () => void) {
   return () => void sessionExpiredListeners.delete(listener);
 }
 
+export async function retrySessionConflict<T extends { status: number }>(request: () => Promise<T>): Promise<T> {
+  const result = await request();
+  if (result.status !== 409) return result;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  return request();
+}
+
 function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch(`${API_BASE}/api/v1/auth/refresh`, {
+  refreshing ??= retrySessionConflict(() => fetch(`${API_BASE}/api/v1/auth/refresh`, {
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/json' },
-  })
-    .then((r) => r.ok)
-    .catch(() => false)
-    .then((ok) => {
-      if (!ok) sessionExpiredListeners.forEach((l) => l());
-      return ok;
-    })
+  }))
+    .then((res) => {
+      if (res.status === 401 || res.status === 403) sessionExpiredListeners.forEach((l) => l());
+      return res.ok;
+    }).catch(() => false)
     .finally(() => {
       refreshing = null;
     });
@@ -89,7 +94,7 @@ export async function apiRequest<T, M = undefined>(
 
   let res: Response;
   try {
-    res = await fetch(url, {
+    const request = () => fetch(url, {
       method,
       signal,
       keepalive,
@@ -98,6 +103,7 @@ export async function apiRequest<T, M = undefined>(
       headers: { Accept: 'application/json', ...((file || body !== undefined) && { 'Content-Type': file?.type ?? 'application/json' }) },
       body: file ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
+    res = path === '/api/v1/auth/session' ? await retrySessionConflict(request) : await request();
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
     throw new ApiRequestError(0, 'NETWORK_ERROR', 'Unable to reach the server. Check your connection.');

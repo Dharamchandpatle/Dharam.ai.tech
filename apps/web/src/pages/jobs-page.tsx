@@ -14,6 +14,7 @@ import { ResultsPager } from '@/components/jobs/results-pager';
 import type { Crumb } from '@/components/layout/breadcrumbs';
 import { PageContainer, PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
+import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { Select } from '@/components/ui/form-controls';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -140,7 +141,8 @@ export default function JobsPage({ preset, defaultSort, title, description, brea
           <section aria-labelledby="results-heading" aria-busy={isPending || isPlaceholderData} className="min-w-0">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 id="results-heading" className="text-base font-semibold">
+                <h2 id="results-heading" className="flex items-center gap-2 text-base font-semibold">
+                  {isPlaceholderData && <WaterWaveLoader size={16} decorative />}
                   {total === undefined ? 'Loading jobs…' : `${formatCount(total)} open ${total === 1 ? 'job' : 'jobs'}`}
                 </h2>
               </div>
