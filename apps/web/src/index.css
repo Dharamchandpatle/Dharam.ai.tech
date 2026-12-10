@@ -416,10 +416,13 @@ html { scroll-padding-top: calc(var(--site-header-height, 4rem) + 1rem); }
   to { opacity: 1; }
 }
 
-[data-ai-state="extracted"] { --ai-field-ink: var(--primary); }
-[data-ai-state="inferred"], [data-ai-state="review"] { --ai-field-ink: var(--accent); }
+[data-ai-state="extracted"] { --ai-field-ink: #15803d; }
+[data-ai-state="inferred"], [data-ai-state="review"] { --ai-field-ink: #a16207; }
 [data-ai-state="missing"] { --ai-field-ink: var(--destructive); }
-[data-ai-state="manual"] { --ai-field-ink: var(--ring); }
+[data-ai-state="manual"] { --ai-field-ink: #2563eb; }
+.dark [data-ai-state="extracted"] { --ai-field-ink: #4ade80; }
+.dark :is([data-ai-state="inferred"], [data-ai-state="review"]) { --ai-field-ink: #fbbf24; }
+.dark [data-ai-state="manual"] { --ai-field-ink: #60a5fa; }
 
 :is(input, select, textarea)[data-ai-state]:not(:focus-visible),
 .ai-review-legend[data-ai-state] {
@@ -427,6 +430,3 @@ html { scroll-padding-top: calc(var(--site-header-height, 4rem) + 1rem); }
 }
 
 .ai-review-legend { padding-inline-start: 0.4rem; }
-.ai-review-legend[data-ai-state="manual"], :is(input, select, textarea)[data-ai-state="manual"]:not(:focus-visible) {
-  border-inline-start-color: var(--muted-foreground);
-}

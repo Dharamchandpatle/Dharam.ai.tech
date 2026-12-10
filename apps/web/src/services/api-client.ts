@@ -43,6 +43,8 @@ interface RequestOptions {
   query?: Record<string, QueryValue>;
   body?: unknown;
   file?: File;
+  contentType?: string;
+  idempotencyKey?: string;
   signal?: AbortSignal;
   keepalive?: boolean;
   cache?: RequestCache;
@@ -82,13 +84,56 @@ function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+interface MultipartOptions {
+  idempotencyKey: string;
+  signal: AbortSignal;
+  onProgress: (percent: number) => void;
+}
+
+/** XMLHttpRequest exposes real upload progress while sharing the API's session refresh policy. */
+export async function uploadMultipart<T>(path: string, form: FormData, options: MultipartOptions, retried = false): Promise<T> {
+  const { signal, idempotencyKey, onProgress } = options;
+  signal.throwIfAborted();
+  const response = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open('POST', API_BASE + path);
+    xhr.withCredentials = true;
+    xhr.timeout = 90_000;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.upload.onload = () => onProgress(100);
+    xhr.responseType = 'json';
+    xhr.onload = () => resolve({ status: xhr.status, body: xhr.response });
+    xhr.onerror = () => reject(new ApiRequestError(0, 'NETWORK_ERROR', 'Unable to upload the screenshots. Check your connection.'));
+    xhr.ontimeout = () => reject(new ApiRequestError(0, 'NETWORK_ERROR', 'The image upload timed out.'));
+    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+    xhr.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    xhr.send(form);
+  });
+  if (response.status === 401 && !retried && await refreshSession()) {
+    onProgress(0);
+    return uploadMultipart<T>(path, form, options, true);
+  }
+  const payload = response.body as ApiSuccess<T> | ApiFailure | null;
+  if (!payload || typeof payload.success !== 'boolean') {
+    throw new ApiRequestError(response.status, 'INTERNAL_ERROR', 'Unexpected response (HTTP ' + response.status + ')');
+  }
+  if (!payload.success) throw new ApiRequestError(response.status, payload.error.code, payload.error.message, payload.requestId, payload.error.details);
+  return payload.data;
+}
+
 /** Fetch wrapper that unwraps the standard `{ success, data, meta }` envelope or throws `ApiRequestError`. */
 export async function apiRequest<T, M = undefined>(
   path: string,
   options: RequestOptions = {},
   retried = false,
 ): Promise<{ data: T; meta?: M; requestId: string }> {
-  const { method = 'GET', query, body, file, signal, keepalive, cache } = options;
+  const { method = 'GET', query, body, file, contentType, idempotencyKey, signal, keepalive, cache } = options;
   const qs = query ? toSearchParams(query).toString() : '';
   const url = `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 
@@ -100,7 +145,11 @@ export async function apiRequest<T, M = undefined>(
       keepalive,
       cache,
       credentials: 'include',
-      headers: { Accept: 'application/json', ...((file || body !== undefined) && { 'Content-Type': file?.type ?? 'application/json' }) },
+      headers: {
+        Accept: 'application/json',
+        ...((file || body !== undefined) && { 'Content-Type': contentType ?? file?.type ?? 'application/json' }),
+        ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
+      },
       body: file ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
     res = path === '/api/v1/auth/session' ? await retrySessionConflict(request) : await request();

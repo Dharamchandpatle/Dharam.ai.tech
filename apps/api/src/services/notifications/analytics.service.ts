@@ -13,7 +13,7 @@ const DAY_MS = 86_400_000;
 export const notificationAnalytics = {
   async overview(days: number, now = new Date()) {
     const since = new Date(now.getTime() - days * DAY_MS);
-    const email = { channel: 'email', createdAt: { $gte: since } };
+    const email = { channel: 'email' as const, createdAt: { $gte: since } };
     const [byStatus, byCategory, bySuppression, clicks, activeAlerts, alertsByFrequency, announcements, failures] = await Promise.all([
       NotificationDelivery.aggregate<{ _id: string; n: number }>([{ $match: email }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       NotificationDelivery.aggregate<{ _id: { category: string; status: string }; n: number }>([{ $match: email }, { $group: { _id: { category: '$category', status: '$status' }, n: { $sum: 1 } } }]),

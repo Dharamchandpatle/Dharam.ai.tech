@@ -85,7 +85,7 @@ export const campaignService = {
    * Returns the number of announcements expanded during this pass.
    */
   async runDue(now = new Date()): Promise<number> {
-    const dueFilter = { $or: [{ status: 'scheduled', scheduledAt: { $lte: now } }, { status: 'sending', startedAt: { $lt: new Date(now.getTime() - 15 * 60_000) } }] };
+    const dueFilter = { $or: [{ status: 'scheduled' as const, scheduledAt: { $lte: now } }, { status: 'sending' as const, startedAt: { $lt: new Date(now.getTime() - 15 * 60_000) } }] };
     const due = await Announcement.find(dueFilter).sort({ scheduledAt: 1 }).limit(5).lean<{ _id: Types.ObjectId; title: string; body: string; category: NotificationCategory; audience: string; channels: { email: boolean; inApp: boolean }; link: string | null }[]>();
     let expanded = 0;
     for (const a of due) {

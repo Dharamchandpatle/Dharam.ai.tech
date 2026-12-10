@@ -59,7 +59,11 @@ export const articleCreateSchema = z.object({
 });
 export type ArticleCreateInput = z.input<typeof articleCreateSchema>;
 
-export const articleUpdateSchema = articleCreateSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() })
+export const articleUpdateSchema = articleCreateSchema.partial().extend({
+  tags: articleCreateSchema.shape.tags.removeDefault().optional(),
+  status: z.enum(CONTENT_STATUSES).optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
+})
   .refine((v) => Object.keys(v).some((key) => key !== 'expectedUpdatedAt'), 'Nothing to update');
 export type ArticleUpdateInput = z.input<typeof articleUpdateSchema>;
 

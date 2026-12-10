@@ -16,8 +16,9 @@ import { env } from '../config/env';
  * Manual job creation by an administrator. The job is recorded with source "admin", is never staff-verified by default,
  * and is checked for duplicates before it is saved. A listing can be saved as a draft, scheduled, or published now.
  */
-export async function createJobManually(input: AdminJobCreateOutput, actor: StaffActor, context?: RequestContextLite) {
-  if (env.REQUIRE_STAFF_JOB_REVIEW && (input.publishNow || input.publishAt)) throw ApiError.conflict('Save the job as a draft and complete review before publication.');
+export async function createJobManually(input: AdminJobCreateOutput, actor: StaffActor, context?: RequestContextLite,
+  imported?: { id: Types.ObjectId; sessionId: string }) {
+  if ((env.REQUIRE_STAFF_JOB_REVIEW || imported) && (input.publishNow || input.publishAt)) throw ApiError.conflict('Save the job as a draft and complete review before publication.');
   const company = await Company.findById(input.companyId).select('name').lean<{ name: string } | null>();
   if (!company) throw ApiError.badRequest('The company does not exist.');
   const slug = input.slug ?? newJobSlug(input.title, company.name);
@@ -61,6 +62,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
     const locationNames = await Location.find({ _id: { $in: locationDocs.map((l) => l._id) } }).select('name').lean<{ name: string }[]>();
     const skillNames = await Skill.find({ _id: { $in: skillDocs.map((s) => s._id) } }).select('name').lean<{ name: string }[]>();
     const job = await Job.create({
+      ...(imported && { _id: imported.id }),
       title: input.title,
       slug,
       company: input.companyId,
@@ -76,6 +78,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
       experience: input.experience, salary: input.salary, openings: input.openings, batches: input.batches,
       educationLevels: input.educationLevels, responsibilities: input.responsibilities, requirements: input.requirements,
       qualifications: input.qualifications, benefits: input.benefits, seo: input.seo,
+      government: input.government,
       applyMethod: input.applyUrl ? 'external' : 'email',
       applyUrl: input.applyUrl,
       applyEmail: input.applyEmail,
@@ -91,7 +94,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
         verifiedAt: null,
         sourceId: null,
         sourceName: 'Admin entry',
-        sourceIdentifier: null,
+        sourceIdentifier: imported ? 'universal-ai:' + imported.sessionId : null,
         sourceUrl: input.officialSourceUrl ?? null,
         importedAt: null,
         lastSeenInSourceAt: null,
@@ -123,7 +126,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
 
 /** Live listings that share the same apply link, or the same company, title and city. */
 async function findByKeys(keys: { companyKey: string; titleKey: string; locationKey: string; urlKey: string | null }) {
-  const live = { status: { $nin: ['archived'] } };
+  const live = { status: { $nin: ['archived'] as const } };
   const or: Record<string, unknown>[] = [{ 'dedupe.companyKey': keys.companyKey, 'dedupe.titleKey': keys.titleKey, 'dedupe.locationKey': keys.locationKey }];
   if (keys.urlKey) or.push({ 'dedupe.urlKey': keys.urlKey });
   const rows = await Job.find({ ...live, $or: or }).select('title dedupe').limit(5).lean<{ title: string; _id: Types.ObjectId; dedupe: { urlKey: string | null } }[]>();

@@ -180,13 +180,13 @@ export const employerSubmissionService = {
     const s = await loadScoped(ctx, id);
     const source = await JobSubmission.findById(id).select('contact').lean<{ contact: { name: string; email: string; phone: string | null } }>();
     const copyPayload = { ...s.payload, title: s.payload.title ? `Copy of ${s.payload.title}`.slice(0, 150) : '' };
-    const doc = await JobSubmission.create({
+    const doc = await new JobSubmission({
       submittedBy: { kind: 'Employer', id: actor.id },
       contact: source!.contact,
       company: ctx.companyId,
       status: 'draft',
       payload: copyPayload,
-    });
+    }).save();
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: 'submission.duplicate', resource: { type: 'JobSubmission', id: doc._id }, changes: { after: { copiedFrom: id } }, metadata: { companyId: ctx.companyId }, context });
     return toDto(doc.toObject() as unknown as SubRow);
   },

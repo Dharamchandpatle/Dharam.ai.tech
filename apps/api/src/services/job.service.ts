@@ -87,7 +87,7 @@ export const jobService = {
     const doc = (await jobRepository.findOneDetailed(detailJobFilter(slug))) as unknown as PopulatedJob | null;
     if (!doc) throw ApiError.notFound('Job');
 
-    const companyOpenJobs = await jobRepository.count({ ...publicJobFilter(), company: doc.company._id });
+    const companyOpenJobs = await jobRepository.count({ ...publicJobFilter(), company: doc.company._id.toString() });
 
     if (countView) jobRepository
       .incrementStat(doc._id as never, 'views')
@@ -171,10 +171,10 @@ export const jobService = {
       docs.forEach((d) => seen.push(d._id as Types.ObjectId));
       return docs.map(toJobListItem);
     };
-    const locationIds = (base.locations ?? []).map((l) => l._id);
-    const skillIds = (base.skills ?? []).map((s) => s._id);
-    const sameCompany = await take({ company: base.company._id });
-    const sameCategory = base.category ? await take({ category: base.category._id }) : [];
+    const locationIds = (base.locations ?? []).map((l) => l._id.toString());
+    const skillIds = (base.skills ?? []).map((s) => s._id.toString());
+    const sameCompany = await take({ company: base.company._id.toString() });
+    const sameCategory = base.category ? await take({ category: base.category._id.toString() }) : [];
     const sameLocation = locationIds.length ? await take({ locations: { $in: locationIds } }) : [];
     const similarSkills = skillIds.length ? await take({ skills: { $in: skillIds } }) : [];
     return { sameCompany, sameCategory, sameLocation, similarSkills };
@@ -185,8 +185,8 @@ export const jobService = {
     const base = await jobRepository.findOneDetailed({ ...publicJobFilter(), slug });
     if (!base) throw ApiError.notFound('Job');
     const or: JobFilter[] = [];
-    if (base.category) or.push({ category: (base.category as { _id: unknown })._id });
-    const skillIds = ((base.skills ?? []) as { _id: unknown }[]).map((s) => s._id);
+    if (base.category) or.push({ category: String((base.category as { _id: unknown })._id) });
+    const skillIds = ((base.skills ?? []) as { _id: unknown }[]).map((s) => String(s._id));
     if (skillIds.length) or.push({ skills: { $in: skillIds } });
     if (!or.length) return [];
     const docs = await jobRepository.findMany(

@@ -9,7 +9,7 @@ import type {
   PaginationMeta,
 } from '@jobsetu/shared';
 import { jobListQuerySchema } from '@jobsetu/shared';
-import type { FilterQuery, Types } from 'mongoose';
+import type { QueryFilter, Types } from 'mongoose';
 import { Company, Job, type ICompany } from '../models';
 import { companyRepository } from '../repositories/company.repository';
 import { jobRepository, publicJobFilter, startOfTodayIST } from '../repositories/job.repository';
@@ -67,7 +67,7 @@ export const companyService = {
     const openGroups = await jobRepository.groupIds(combineFilter(built), 'company', false);
     const openBy = new Map(openGroups.map((g) => [String(g.key), g.ids.length]));
 
-    const filter: FilterQuery<ICompany> = {};
+    const filter: QueryFilter<ICompany> = {};
     if (query.q) filter.name = { $regex: escapeRegex(query.q), $options: 'i' };
     if (query.type) filter.type = query.type;
     if (query.verified) filter.isVerified = true;
@@ -170,7 +170,7 @@ export const companyService = {
 
   /** Admin: active companies with their open-listing counts, filtered by name. */
   async adminList(q: string | undefined, page: number, limit: number, verified?: boolean, featured?: boolean, archived = false) {
-    const filter: FilterQuery<ICompany> = q ? { name: { $regex: escapeRegex(q), $options: 'i' } } : {};
+    const filter: QueryFilter<ICompany> = q ? { name: { $regex: escapeRegex(q), $options: 'i' } } : {};
     filter.isDeleted = archived;
     if (verified !== undefined) filter.isVerified = verified;
     if (featured !== undefined) filter.isFeatured = featured ? true : { $ne: true };
@@ -198,7 +198,7 @@ export const companyService = {
   },
 
   /** Admin: create. Stops on possible duplicates unless the caller confirms they are different companies. */
-  async create(input: CompanyCreateInput, actor: Actor, context: Context) {
+  async create(input: CompanyCreateInput, actor: Actor, context: Context, id?: Types.ObjectId) {
     const slug = input.slug ?? slugify(input.name);
     const host = websiteHost(input.website);
     return withRequestLeases('admin.company.create', [
@@ -217,6 +217,7 @@ export const companyService = {
       if (await companyRepository.findBySlug(slug)) throw ApiError.conflict('A company with this URL slug already exists.');
       const { confirmNotDuplicate: _confirmed, logoUrl, coverUrl, ...rest } = input;
       const doc = await companyRepository.create({
+        ...(id && { _id: id }),
         ...rest,
         slug,
         logo: logoUrl ? { url: logoUrl, publicId: `external:${slug}` } : null,

@@ -6,7 +6,7 @@ import type {
   JobStatus,
 } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
-import { Permission, Role, Admin, Article, CompanyMember, Notification, Company, Employer, Job, JobSubmission, Report } from '../models';
+import { Permission, Role, Admin, Article, CompanyMember, Notification, Company, Employer, Job, JobSubmission, Report, type IJobSubmission } from '../models';
 import { startOfTodayIST } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
 import { buildPagination, skipFor } from '../utils/pagination';
@@ -44,7 +44,7 @@ export function maskEmail(email: string | null | undefined): string | null {
 interface SubmissionLean {
   submittedBy: { kind: string; id?: Types.ObjectId | null };
   _id: Types.ObjectId;
-  status: string;
+  status: IJobSubmission['status'];
   company?: Types.ObjectId | null;
   contact: { name: string; email: string; phone?: string | null };
   payload: {
@@ -102,7 +102,7 @@ const toSubmission = (s: SubmissionLean) => ({
 });
 
 /** Submissions a reviewer can decide. Drafts and changes-requested items are with the employer, not the review queue. */
-const OPEN_STATUSES = ['submitted', 'under_review', 'pending'];
+const OPEN_STATUSES: readonly IJobSubmission['status'][] = ['submitted', 'under_review', 'pending'];
 
 const SUBMISSION_DECIDED_MESSAGE = 'This submission has already been decided. Refresh the queue to see its current state.';
 
@@ -186,7 +186,7 @@ export const adminReviewService = {
     const p = sub.payload;
     let job;
     try {
-      job = await Job.create({
+      job = await new Job({
         title: p.title,
         slug: newJobSlug(p.title, company.name),
         company: companyId,
@@ -224,7 +224,7 @@ export const adminReviewService = {
           tags: [],
           jobSectorKey: p.sector ?? undefined,
         }),
-      });
+      }).save();
     } catch (err) {
       // Release the claim so the submission can be reviewed again once the problem is fixed.
       await JobSubmission.updateOne(
@@ -312,8 +312,8 @@ export const adminReviewService = {
   },
   async moderators() {
     const perms = await Permission.distinct('_id', { key: { $in: ['report:update','report:manage','*:manage'] } });
-    const roles = await Role.distinct('_id', { permissions: { $in: perms } });
-    const members = await Admin.find({ status: 'active', role: { $in: roles } }).select('name').sort({ name: 1 }).lean();
+    const roles = await Role.distinct('_id', { permissions: { $in: perms.map(String) } });
+    const members = await Admin.find({ status: 'active', role: { $in: roles.map(String) } }).select('name').sort({ name: 1 }).lean();
     return members.map(m => ({ id: String(m._id), name: m.name }));
   },
   async listReports(query: AdminReportListQuery) {

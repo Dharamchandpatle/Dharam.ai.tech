@@ -240,7 +240,7 @@ describe('expiry: a known deadline expires a listing, an unknown deadline never 
   let manualExpiredNoDeadline: Types.ObjectId;
 
   beforeAll(async () => {
-    const base = { company: harbor, companyName: 'Harbor Analytics Pvt Ltd', jobType: 'full_time', workMode: 'remote', experienceLevel: 'entry', description: 'A role used to test expiry and archival behaviour in the import engine.', applyMethod: 'email', applyEmail: 'jobs@harbor-analytics.example', status: 'published', postedAt: new Date() };
+    const base = { company: harbor, companyName: 'Harbor Analytics Pvt Ltd', jobType: 'full_time', workMode: 'remote', experienceLevel: 'entry', description: 'A role used to test expiry and archival behaviour in the import engine.', applyMethod: 'email', applyEmail: 'jobs@harbor-analytics.example', status: 'published', postedAt: new Date() } as const;
     openNoDeadline = (await Job.create({ ...base, title: 'Open Without Deadline', slug: 'open-without-deadline', lastDateToApply: null }))._id;
     lapsed = (await Job.create({ ...base, title: 'Deadline Passed', slug: 'deadline-passed', lastDateToApply: new Date(Date.now() - 2 * DAY) }))._id;
     oldExpired = (await Job.create({ ...base, title: 'Expired Long Ago', slug: 'expired-long-ago', status: 'expired', lastDateToApply: new Date(Date.now() - (ARCHIVE_AFTER_DAYS + 5) * DAY) }))._id;

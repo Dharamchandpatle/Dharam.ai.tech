@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { COMPANY_SIZES, COMPANY_TYPES, mediaLinkSchema } from '@jobsetu/shared';
+import { COMPANY_SIZES, COMPANY_TYPES, mediaLinkSchema, type AiImportCompanyDraft } from '@jobsetu/shared';
 import { SparklesIcon } from 'lucide-react';
-import { useId, useState, type ChangeEvent, type ComponentProps, type ReactNode } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type ComponentProps, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { mediaUrl } from '@/lib/media';
@@ -21,28 +21,40 @@ import {
   type CompanyConflict, type CompanyDraft, type CompanyField, type CompanyFieldState, type CompanyNotes, type ManagedCompany,
 } from './company-form-fields';
 import { MediaPicker } from './media-picker';
+import { editableCompanyDraft, type imageCompanyProposal } from './image-import-fields';
 
 const noteLabels: Record<CompanyFieldState, string> = {
-  extracted: 'Extracted from source', review: 'Ambiguous · review needed', missing: 'Missing from source',
+  extracted: 'Source-supported', review: 'Requires review', missing: 'Missing required information',
   inferred: 'SEO suggestion', manual: 'Manually edited',
 };
 
-export function CompanyForm({ company, smartImport, carriedResult = null, onReviewCompany, onNewCompany, targetPicker }: {
+export function CompanyForm({ company, smartImport, carriedResult = null, onReviewCompany, onNewCompany, targetPicker, imageReview }: {
   company?: ManagedCompany;
   smartImport?: boolean;
   carriedResult?: AiCompanyResult | null;
   onReviewCompany?: (id: string, result: AiCompanyResult) => void;
   onNewCompany?: (result: AiCompanyResult | null) => void;
   targetPicker?: (result: AiCompanyResult | null) => ReactNode;
+  imageReview?: {
+    proposal: ReturnType<typeof imageCompanyProposal>;
+    saveDraft: (draft: AiImportCompanyDraft) => Promise<void>;
+    saved?: Pick<ManagedCompany, 'id' | 'slug'>;
+    onSaved: (data: Pick<ManagedCompany, 'id' | 'slug'>) => void;
+    onEdit?: (field: CompanyField, value: string) => void;
+    publish?: (body: ReturnType<typeof companyWriteInput>) => Promise<Pick<ManagedCompany, 'id' | 'slug'>>;
+    publication?: boolean;
+  };
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { can } = useAdminPerms();
   const toast = useAdminToast();
   const hintId = useId();
+  const form = useRef<HTMLFormElement>(null);
   const canManage = can('company:manage');
   const canExtract = can('ai:extract_company') && (company ? can('company:update') && can('company:read') : canManage);
   const [initial] = useState(() => {
+    if (imageReview) return { ...imageReview.proposal, conflicts: [] };
     const values = companyDraft(company);
     return carriedResult ? mergeCompanyProposal(values, carriedResult) : { values, notes: {}, conflicts: [] };
   });
@@ -57,14 +69,20 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
   const [removed, setRemoved] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [saved, setSaved] = useState<ManagedCompany | null>(null);
+  const [saved, setSaved] = useState<Pick<ManagedCompany, 'id' | 'slug'> | null>(imageReview?.saved ?? null);
+  const [confirmPublication, setConfirmPublication] = useState(false);
   const created = Boolean(saved && !company);
   const save = useMutation({
-    mutationFn: async () => api.write<ManagedCompany>(company ? `/companies/${company.id}` : '/companies',
-      company ? 'PATCH' : 'POST', companyWriteInput(values, baseline, canManage, confirm)),
-    onSuccess: async (data) => {
-      if (company) setBaseline({ ...data, socialLinks: { linkedin: values.linkedin, twitter: values.twitter, officialProfile: values.officialProfile } });
-      if (showAi || smartImport || result) setSaved(data);
+    mutationFn: async () => {
+      const body = companyWriteInput(values, baseline, canManage && !imageReview, confirm);
+      if (imageReview?.publish) return { data: await imageReview.publish(body) };
+      const data = await api.write<ManagedCompany>(company ? `/companies/${company.id}` : '/companies', company ? 'PATCH' : 'POST', body);
+      return { data, profile: data };
+    },
+    onSuccess: async ({ data, profile }) => {
+      if (company && profile) setBaseline({ ...profile, socialLinks: { linkedin: values.linkedin, twitter: values.twitter, officialProfile: values.officialProfile } });
+      if (showAi || smartImport || result || imageReview) setSaved(data);
+      imageReview?.onSaved(data);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['admin', 'company-directory'] }),
         qc.invalidateQueries({ queryKey: ['admin', 'company-detail', data.id] }),
@@ -74,8 +92,12 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
         qc.invalidateQueries({ queryKey: ['jobs'] }),
       ]);
       toast(company ? 'Company changes saved.' : 'Company added.');
-      if (!company && !showAi && !smartImport && !result) navigate('/admin/companies');
+      if (!company && !showAi && !smartImport && !result && !imageReview) navigate('/admin/companies');
     },
+  });
+  const saveReviewDraft = useMutation({
+    mutationFn: async () => imageReview?.saveDraft(editableCompanyDraft(values)),
+    onSuccess: () => toast('Company review draft saved.'),
   });
   const remove = useMutation({
     mutationFn: () => api.write(`/companies/${company?.id}`, 'DELETE'),
@@ -89,7 +111,9 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
   function edit(field: CompanyField, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
     setManual((current) => new Set(current).add(field));
-    if (result) setNotes((current) => ({ ...current, [field]: 'manual' }));
+    if (result || imageReview) setNotes((current) => ({ ...current, [field]: 'manual' }));
+    imageReview?.onEdit?.(field, value);
+    setConfirmPublication(false);
     setConflicts((current) => current.filter((conflict) => conflict.field !== field));
     setSaved(null);
     if (['name', 'website', 'slug'].includes(field)) setConfirm(false);
@@ -134,7 +158,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
   const duplicateConflict = save.error instanceof ApiRequestError && save.error.status === 409 && Boolean(save.error.details?.length);
 
   return <>
-    <PageHeader title={smartImport ? 'AI Company Import' : company ? 'Edit company' : 'Add company'}
+    {!imageReview && <PageHeader title={smartImport ? 'AI Company Import' : company ? 'Edit company' : 'Add company'}
       description={smartImport && company ? 'Reviewing ' + company.name : undefined}
       actions={<>
         {!created && canExtract && !smartImport && <Button type="button" variant="outline" aria-expanded={showAi} onClick={() => setShowAi(!showAi)}>
@@ -142,7 +166,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
         </Button>}
         {onNewCompany && company && <Button type="button" variant="outline" onClick={() => onNewCompany(result)}>Review as a new company</Button>}
         <Button asChild variant="outline"><Link to="/admin/companies">All companies</Link></Button>
-      </>} />
+      </>} />}
     <div className="max-w-4xl min-w-0 space-y-5">
       {targetPicker?.(result)}
       {showAi && canExtract && !created && <AiCompanyImportPanel existingCompanyId={company?.id} result={result}
@@ -175,8 +199,8 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
         </div>
       </Card>}
       {!created && <Card className="min-w-0 p-4 sm:p-6">
-        <form onSubmit={(event) => { event.preventDefault(); if (!save.isPending && !remove.isPending && !uploadingLogo) save.mutate(); }} className="space-y-4">
-          {(showAi || result) && <h2 className="font-semibold">Review the company profile</h2>}
+        <form ref={form} onSubmit={(event) => { event.preventDefault(); if (!imageReview && !save.isPending && !remove.isPending && !uploadingLogo) save.mutate(); }} className="space-y-4">
+          {(showAi || result || imageReview) && <h2 className="font-semibold">Review the company profile</h2>}
           {Object.keys(notes).length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Field highlights">
             {Object.entries(noteLabels).map(([state, text]) => <span className="ai-review-legend" data-ai-state={state} key={state}>{text}</span>)}
           </div>}
@@ -204,7 +228,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
             <div className="grid gap-1.5">{label('metaDescription')}<Textarea {...fieldProps('metaDescription')} maxLength={170} rows={2} /></div>
             <div className="grid gap-1.5">{label('officeLocations')}<Textarea {...fieldProps('officeLocations')} placeholder="One location per line" rows={3} /></div>
             <div className="grid gap-1.5">{label('description')}<Textarea {...fieldProps('description')} maxLength={5000} rows={5} /></div>
-            {canManage && <div className="space-y-2">
+            {canManage && !imageReview && <div className="space-y-2">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={values.isVerified}
                 onChange={(event) => setValues({ ...values, isVerified: event.target.checked })} /> Verified identity</label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={values.isFeatured}
@@ -213,15 +237,25 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
             {duplicateConflict && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirm}
               onChange={(event) => setConfirm(event.target.checked)} /> I checked that this is a different company.</label>}
           </fieldset>
-          <MutationFeedback error={save.error ?? remove.error} />
+          <MutationFeedback error={save.error ?? remove.error ?? saveReviewDraft.error} />
           {(smartImport || showAi || result) && <p className="text-sm text-muted-foreground">Saving makes the company profile public.</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setPreview(true)}>Preview company</Button>
-            <Button type="submit" loading={save.isPending} disabled={save.isPending || remove.isPending || uploadingLogo}>
+            {imageReview ? imageReview.publication !== false && <>
+              <Button type="button" variant="outline" loading={saveReviewDraft.isPending} disabled={save.isPending || saveReviewDraft.isPending}
+                onClick={() => saveReviewDraft.mutate()}>Save company draft</Button>
+              {canManage && <Button type="button" loading={save.isPending} disabled={save.isPending || saveReviewDraft.isPending || uploadingLogo}
+                onClick={() => { if (form.current?.reportValidity()) setConfirmPublication(true); }}>Publish company</Button>}
+            </> : <Button type="submit" loading={save.isPending} disabled={save.isPending || remove.isPending || uploadingLogo}>
               {save.isPending ? 'Saving…' : smartImport && !company ? 'Save and publish company' : 'Save company'}
-            </Button>
+            </Button>}
             {company && canManage && <Button type="button" variant="outline" onClick={() => setRemoved(!removed)}>Archive company</Button>}
           </div>
+          {imageReview && imageReview.publication !== false && confirmPublication && canManage && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm company publication">
+            <p className="text-sm">Publish this company profile to the directory?</p>
+            <Button type="button" disabled={save.isPending || saveReviewDraft.isPending || uploadingLogo} onClick={() => save.mutate()}>Confirm publication</Button>
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => setConfirmPublication(false)}>Keep editing</Button>
+          </div>}
           {removed && <div className="space-y-2 rounded-lg border border-destructive/30 p-3" role="group" aria-label="Confirm company removal">
             <p className="text-sm">Archive this company profile? Close or unschedule its listings first.</p>
             <Button type="button" variant="destructive" disabled={remove.isPending || save.isPending} onClick={() => remove.mutate()}>Confirm archive</Button>

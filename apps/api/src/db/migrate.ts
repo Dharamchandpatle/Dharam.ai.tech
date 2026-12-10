@@ -21,7 +21,7 @@ const STEPS: Step[] = [
     description: 'Rename submission status "pending" to "submitted"',
     async run(dryRun) {
       // Soft-deleted records are included: a deleted old submission still holds a status the code no longer knows.
-      const filter = { status: 'pending' };
+      const filter = { status: 'pending' as const };
       if (dryRun) return JobSubmission.countDocuments(filter).setOptions({ withDeleted: true });
       const res = await JobSubmission.updateMany(filter, { $set: { status: 'submitted' } }).setOptions({ withDeleted: true });
       return res.modifiedCount;

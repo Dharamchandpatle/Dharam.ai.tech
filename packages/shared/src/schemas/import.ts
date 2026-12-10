@@ -26,7 +26,7 @@ export const importSourceCreateSchema = z.object({
   rateLimitPerMinute: z.number().int().min(1).max(10).default(2),
   enabled: z.boolean().default(false),
   publishPolicy: z.enum(PUBLISH_POLICIES).default('on_approval'),
-  fieldMap: z.record(z.enum(IMPORT_FIELDS), z.string().trim().min(1).max(100)),
+  fieldMap: z.partialRecord(z.enum(IMPORT_FIELDS), z.string().trim().min(1).max(100)),
   defaults: z
     .object({
       jobType: z.string().optional(),
@@ -38,7 +38,15 @@ export const importSourceCreateSchema = z.object({
 });
 export type ImportSourceCreateInput = z.input<typeof importSourceCreateSchema>;
 
-export const importSourceUpdateSchema = importSourceCreateSchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+export const importSourceUpdateSchema = importSourceCreateSchema.partial().extend({
+  frequencyMinutes: importSourceCreateSchema.shape.frequencyMinutes.removeDefault().optional(),
+  windowStartHour: hourSchema.optional(),
+  windowEndHour: hourSchema.optional(),
+  rateLimitPerMinute: importSourceCreateSchema.shape.rateLimitPerMinute.removeDefault().optional(),
+  enabled: z.boolean().optional(),
+  publishPolicy: z.enum(PUBLISH_POLICIES).optional(),
+  defaults: importSourceCreateSchema.shape.defaults.removeDefault().optional(),
+}).refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const importSourceListQuerySchema = paginationQuerySchema.extend({ q: z.string().trim().max(100).optional() });
 
@@ -46,7 +54,7 @@ export const importSourceListQuerySchema = paginationQuerySchema.extend({ q: z.s
 export const csvUploadSchema = z.object({
   sourceName: z.string().trim().min(3).max(120).default('Manual CSV upload'),
   csv: z.string().min(1, 'The file is empty').max(2_000_000, 'The file is larger than 2 MB'),
-  fieldMap: z.record(z.enum(IMPORT_FIELDS), z.string().trim().min(1).max(100)),
+  fieldMap: z.partialRecord(z.enum(IMPORT_FIELDS), z.string().trim().min(1).max(100)),
   defaults: z
     .object({ jobType: z.string().optional(), workMode: z.string().optional(), experienceLevel: z.string().optional(), sector: z.string().optional() })
     .default({}),

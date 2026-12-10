@@ -68,23 +68,22 @@ export const employerVerificationSchema = z.object({
 });
 
 /** A job submission. Saving a draft is lenient; submitting for review runs the full checks in the service. */
-export const employerSubmissionSchema = z.object({
+const employerSubmissionFields = z.object({
   title: z.string().trim().min(3).max(150),
   description: z.string().trim().max(20_000),
   jobType: z.enum(JOB_TYPES),
   workMode: z.enum(WORK_MODES),
   experienceLevel: z.enum(EXPERIENCE_LEVELS),
-  sector: z.enum(JOB_SECTORS).default('private'),
+  sector: z.enum(JOB_SECTORS),
   categoryId: objectIdSchema.nullable(),
-  locationIds: z.array(objectIdSchema).max(20).default([]),
-  skillIds: z.array(objectIdSchema).max(30).default([]),
-  preferredSkillIds: z.array(objectIdSchema).max(20).default([]),
-  educationLevels: z.array(z.enum(EDUCATION_LEVELS)).max(10).default([]),
-  batches: z.array(z.number().int().min(2000).max(2100)).max(10).default([]),
+  locationIds: z.array(objectIdSchema).max(20),
+  skillIds: z.array(objectIdSchema).max(30),
+  preferredSkillIds: z.array(objectIdSchema).max(20),
+  educationLevels: z.array(z.enum(EDUCATION_LEVELS)).max(10),
+  batches: z.array(z.number().int().min(2000).max(2100)).max(10),
   experience: z
     .object({ min: z.number().int().min(0).max(50), max: z.number().int().min(0).max(50).nullable() })
-    .nullable()
-    .default(null),
+    .nullable(),
   salary: z
     .object({
       isDisclosed: z.boolean(),
@@ -92,18 +91,35 @@ export const employerSubmissionSchema = z.object({
       max: rupees.nullable(),
       period: z.enum(SALARY_PERIODS),
     })
-    .nullable()
-    .default(null),
-  openings: z.number().int().min(1).max(10_000).nullable().default(null),
-  applyUrl: httpsLink.nullable().default(null),
-  applyEmail: z.string().trim().toLowerCase().email().max(254).nullable().default(null),
-  lastDateToApply: z.string().datetime({ offset: true }).nullable().default(null),
-  eligibilityNotes: z.string().trim().max(2000).nullable().default(null),
-  selectionProcess: z.array(z.string().trim().min(2).max(200)).max(10).default([]),
+    .nullable(),
+  openings: z.number().int().min(1).max(10_000).nullable(),
+  applyUrl: httpsLink.nullable(),
+  applyEmail: z.string().trim().toLowerCase().email().max(254).nullable(),
+  lastDateToApply: z.string().datetime({ offset: true }).nullable(),
+  eligibilityNotes: z.string().trim().max(2000).nullable(),
+  selectionProcess: z.array(z.string().trim().min(2).max(200)).max(10),
+});
+const submissionFields = employerSubmissionFields.shape;
+export const employerSubmissionSchema = employerSubmissionFields.extend({
+  sector: submissionFields.sector.default('private'),
+  locationIds: submissionFields.locationIds.default([]),
+  skillIds: submissionFields.skillIds.default([]),
+  preferredSkillIds: submissionFields.preferredSkillIds.default([]),
+  educationLevels: submissionFields.educationLevels.default([]),
+  batches: submissionFields.batches.default([]),
+  experience: submissionFields.experience.default(null),
+  salary: submissionFields.salary.default(null),
+  openings: submissionFields.openings.default(null),
+  applyUrl: submissionFields.applyUrl.default(null),
+  applyEmail: submissionFields.applyEmail.default(null),
+  lastDateToApply: submissionFields.lastDateToApply.default(null),
+  eligibilityNotes: submissionFields.eligibilityNotes.default(null),
+  selectionProcess: submissionFields.selectionProcess.default([]),
 });
 export type EmployerSubmissionInput = z.input<typeof employerSubmissionSchema>;
 
-export const employerSubmissionPatchSchema = employerSubmissionSchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+export const employerSubmissionDraftSchema = employerSubmissionFields.partial();
+export const employerSubmissionPatchSchema = employerSubmissionDraftSchema.refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const employerSubmissionListQuerySchema = paginationQuerySchema.extend({
   status: z.enum(['draft', 'submitted', 'under_review', 'changes_requested', 'approved', 'published', 'rejected', 'expired']).optional(),

@@ -8,7 +8,7 @@ import {
   employerMemberRoleSchema,
   employerSubmissionListQuerySchema,
   employerSubmissionPatchSchema,
-  employerSubmissionSchema,
+  employerSubmissionDraftSchema,
   employerVerificationSchema,
   objectIdSchema,
 } from '@jobsetu/shared';
@@ -120,7 +120,7 @@ export const employerController = {
   },
 
   async createSubmission(req: Request, res: Response) {
-    const input = employerSubmissionSchema.partial().parse(req.body ?? {});
+    const input = employerSubmissionDraftSchema.parse(req.body ?? {});
     sendSuccess(res, await employerSubmissionService.create(companyOf(res), input, actorOf(res), ctxOf(req, res)), 201);
   },
 

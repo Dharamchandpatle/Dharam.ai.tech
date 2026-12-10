@@ -24,9 +24,20 @@ type Entity = 'category' | 'skill' | 'location';
 const nonEmpty = (v: Record<string, unknown>) => Object.keys(v).length > 0;
 const CREATE: Record<Entity, z.ZodTypeAny> = { category: categoryAdminSchema, skill: skillAdminSchema, location: locationAdminSchema };
 const UPDATE: Record<Entity, z.ZodTypeAny> = {
-  category: categoryAdminSchema.partial().refine(nonEmpty, 'Nothing to update'),
-  skill: skillAdminSchema.partial().refine(nonEmpty, 'Nothing to update'),
-  location: locationAdminSchema.partial().refine(nonEmpty, 'Nothing to update'),
+  category: categoryAdminSchema.partial().extend({
+    order: categoryAdminSchema.shape.order.removeDefault().optional(),
+    isActive: z.boolean().optional(),
+  }).refine(nonEmpty, 'Nothing to update'),
+  skill: skillAdminSchema.partial().extend({
+    aliases: skillAdminSchema.shape.aliases.removeDefault().optional(),
+    isActive: z.boolean().optional(),
+  }).refine(nonEmpty, 'Nothing to update'),
+  location: locationAdminSchema.partial().extend({
+    country: locationAdminSchema.shape.country.removeDefault().optional(),
+    type: locationAdminSchema.shape.type.removeDefault().optional(),
+    isPopular: z.boolean().optional(),
+    order: locationAdminSchema.shape.order.removeDefault().optional(),
+  }).refine(nonEmpty, 'Nothing to update'),
 };
 
 /** One handler set per catalog entity. The route file decides which permission guards each handler. */

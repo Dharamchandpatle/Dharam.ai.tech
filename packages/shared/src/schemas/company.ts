@@ -74,6 +74,7 @@ export type CompanyCreateInput = z.input<typeof companyCreateSchema>;
 
 /** Admin: partial update. Every field is optional. */
 export const companyUpdateSchema = companyCreateSchema.partial().omit({ slug: true }).extend({
+  type: z.enum(COMPANY_TYPES).optional(),
   slug: slugSchema.optional(),
 });
 export type CompanyUpdateInput = z.input<typeof companyUpdateSchema>;

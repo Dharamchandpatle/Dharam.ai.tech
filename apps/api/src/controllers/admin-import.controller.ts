@@ -191,7 +191,7 @@ export const adminImportController = {
 
   async retryRow(req: Request, res: Response) {
     const { id } = idParams.parse(req.params);
-    const { fields } = z.object({ fields: z.record(z.enum(IMPORT_FIELDS), z.string().max(20000)) }).strict().parse(req.body);
+    const { fields } = z.object({ fields: z.partialRecord(z.enum(IMPORT_FIELDS), z.string().max(20000)) }).strict().parse(req.body);
     const row = await StagedJob.findById(id).lean();
     if (!row) throw ApiError.notFound('Staged listing');
     if (row.status !== 'invalid') throw ApiError.conflict('Only invalid records can be retried.');

@@ -115,7 +115,8 @@ describe('AI service', () => {
   });
 
   it('aborts a slow provider without exceeding the total deadline or starting another attempt', async () => {
-    const ai = mockService({ AI_TIMEOUT_MS: 150 });
+    // Leave room for the real quota reservation before the stalled provider is invoked.
+    const ai = mockService({ AI_TIMEOUT_MS: 1000 });
     ai.provider.mockImplementation(() => new Promise(() => undefined));
     await expect(ai.generate(actor, input)).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
     expect(ai.provider).toHaveBeenCalledOnce();

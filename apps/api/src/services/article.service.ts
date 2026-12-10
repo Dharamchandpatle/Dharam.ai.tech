@@ -1,6 +1,7 @@
-import type { AdminArticleDTO, ArticleCreateInput, ArticleDetailDTO, ArticleListQuery, ArticleSummaryDTO, ArticleUpdateInput, ContentStatus } from '@jobsetu/shared';
+import type { AdminArticleDTO, ArticleDetailDTO, ArticleListQuery, ArticleSummaryDTO, ArticleUpdateInput, ContentStatus, articleCreateSchema } from '@jobsetu/shared';
 import { randomBytes } from 'node:crypto';
 import type { Types } from 'mongoose';
+import type { z } from 'zod';
 import { logger } from '../config/logger';
 import { Article, Company, Job, type ArticleDocument } from '../models';
 import { publicJobFilter } from '../repositories/job.repository';
@@ -196,11 +197,12 @@ export const articleService = {
     return { ...adminOf(row), ...await relatedLinks(row, false) };
   },
 
-  async create(input: ArticleCreateInput, actor: ArticleActor, context?: AuditEntry['context']) {
+  async create(input: z.output<typeof articleCreateSchema>, actor: ArticleActor, context?: AuditEntry['context'], id?: Types.ObjectId) {
     assertCanSetStatus(actor.perms, input.status ?? 'draft');
     if (input.status && input.status !== 'draft' && input.status !== 'published') throw ApiError.conflict('Create a draft before starting editorial review.');
     const references = await relatedIds(input);
     const doc = await Article.create({
+      ...(id && { _id: id }),
       title: input.title,
       slug: input.slug ?? newSlug(input.title),
       excerpt: input.excerpt ?? null,

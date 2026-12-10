@@ -119,7 +119,7 @@ async function pageData(path: string, min: number, origin: string): Promise<Page
     if (row && Object.hasOwn(STATIC_CMS_PAGES, row.key)) return { redirect: '/' + row.key };
   }
   if (!slug && Object.hasOwn(STATIC_CMS_PAGES, section)) {
-    const [cms, settingRows] = await Promise.all([CmsEntry.findOne({ key: section }).select('live').lean(),
+    const [cms, settingRows] = await Promise.all([CmsEntry.findOne({ key: section as StaticCmsKey }).select('live').lean(),
       SystemSetting.find({ key: { $in: ['site.static_copy', 'site.faq'] } }).select('key value').lean()]);
     const page = staticPageCmsSchema.safeParse(cms?.live).data;
     const settings = new Map(settingRows.map(r => [r.key, r.value]));

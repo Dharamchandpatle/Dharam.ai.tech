@@ -1,5 +1,7 @@
 export * from './account-activity.model';
 export * from './ai-usage.model';
+export * from './ai-import-session.model';
+export * from './ai-pdf-remote-file.model';
 export * from './ai-job-extraction.model';
 export * from './admin.model';
 export * from './application.model';

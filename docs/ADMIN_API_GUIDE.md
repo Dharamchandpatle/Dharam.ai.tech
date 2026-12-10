@@ -16,6 +16,23 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | POST | `/api/v1/admin/ai/companies/extract` | `ai:extract_company` | `companyExtractionRequestSchema` | Controller or none |
 | GET | `/api/v1/admin/ai/companies/options` | `ai:extract_company` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/ai/connection-test` | `ai:test` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/connection-test` | `ai:universal_import`, `ai:test` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/imports/options` | `ai:universal_import` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/imports/sessions` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions` | `ai:universal_import` | Controller or none | Controller or none |
+| DELETE | `/api/v1/admin/ai/imports/sessions/:id` | `ai:universal_import`, `ai:manage` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/imports/sessions/:id` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/:id/cancel` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/:id/complete` | `ai:universal_import` | Controller or none | Controller or none |
+| PATCH | `/api/v1/admin/ai/imports/sessions/:id/items/:index/company-draft` | `ai:universal_import`, `company:manage` | Controller or none | Controller or none |
+| PATCH | `/api/v1/admin/ai/imports/sessions/:id/items/:index/review` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/:id/items/:index/save` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/images` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/pdf` | `ai:universal_import` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/sessions/upload` | `ai:universal_import` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/imports/settings` | `ai:universal_import`, `ai:read` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/imports/spreadsheets/preview` | `ai:universal_import` | Controller or none | Controller or none |
+| GET | `/api/v1/admin/ai/imports/usage` | `ai:universal_import`, `ai:read` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/ai/jobs/extract` | `ai:extract_job` | `jobExtractionRequestSchema` | Controller or none |
 | GET | `/api/v1/admin/ai/jobs/options` | `ai:extract_job` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/ai/status` | `ai:read` | Controller or none | Controller or none |
@@ -231,5 +248,71 @@ The machine-readable catalog is `docs/openapi.json`. It is a route inventory wit
 {
   "text": "Synthetic Example Company\nIndustry: Software\nFounded: 2020\nWebsite: https://example.org",
   "includeSeo": false
+}
+```
+
+### POST /api/v1/admin/ai/imports/connection-test
+
+```json
+{
+  "mode": "fast"
+}
+```
+
+### POST /api/v1/admin/ai/imports/sessions
+
+```json
+{
+  "value": "Synthetic Example Company is hiring a remote Support Analyst."
+}
+```
+
+### PATCH /api/v1/admin/ai/imports/sessions/:id/items/:index/review
+
+```json
+{
+  "edits": {
+    "title": "Support Analyst"
+  },
+  "reviewed": true
+}
+```
+
+### PATCH /api/v1/admin/ai/imports/sessions/:id/items/:index/company-draft
+
+```json
+{
+  "name": "Example Company",
+  "slug": "",
+  "type": "",
+  "website": "",
+  "careersUrl": "",
+  "industry": "",
+  "headquarters": "",
+  "size": "",
+  "foundedYear": "",
+  "logoUrl": "",
+  "coverUrl": "",
+  "linkedin": "",
+  "twitter": "",
+  "officialProfile": "",
+  "metaTitle": "",
+  "metaDescription": "",
+  "officeLocations": "",
+  "description": ""
+}
+```
+
+### POST /api/v1/admin/ai/imports/sessions/:id/items/:index/save
+
+```json
+{
+  "title": "Example test listing",
+  "description": "A reviewed listing for the isolated test database.",
+  "companyId": "{{lastId}}",
+  "jobType": "full_time",
+  "workMode": "remote",
+  "experienceLevel": "entry",
+  "publishNow": false
 }
 ```

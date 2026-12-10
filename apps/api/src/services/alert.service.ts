@@ -32,10 +32,10 @@ interface Criteria {
   skills?: (Types.ObjectId | Ref)[];
   categories?: (Types.ObjectId | Ref)[];
   locations?: (Types.ObjectId | Ref)[];
-  jobTypes?: string[];
-  workModes?: string[];
-  experienceLevels?: string[];
-  sectors?: string[];
+  jobTypes?: JobAlertDTO['jobTypes'];
+  workModes?: JobAlertDTO['workModes'];
+  experienceLevels?: JobAlertDTO['experienceLevels'];
+  sectors?: JobAlertDTO['sectors'];
   salaryMin?: number | null;
   salaryMax?: number | null;
 }
@@ -239,7 +239,7 @@ async function deliver(alert: AlertDoc, now: Date): Promise<boolean> {
   const user = await User.findById(alert.user).select('name email emailVerifiedAt status notificationPreferences').lean();
   if (!user || user.status === 'suspended') return false;
 
-  const filter = buildAlertFilter(alert.criteria, alert.lastSentAt ?? alert.createdAt, now);
+  const filter = buildAlertFilter(alert.criteria as Criteria, alert.lastSentAt ?? alert.createdAt, now);
   const [jobs, total] = await Promise.all([
     Job.find(filter).sort({ postedAt: -1, _id: -1 }).limit(50).select('slug title companyName locations applyUrl lastDateToApply').populate('locations', 'name').lean(),
     jobRepository.count(filter),

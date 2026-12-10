@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { AiPdfRemoteFile } from '../src/models/ai-pdf-remote-file.model';
 import { geminiProvider } from '../src/services/ai/gemini.provider';
 import { claudeProvider, ollamaProvider, openAiProvider } from '../src/services/ai/http.providers';
-import type { AiProviderRequest } from '../src/services/ai/provider';
+import type { AiProviderRequest, AiSource } from '../src/services/ai/provider';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,6 +42,112 @@ it('leaves Gemini SDK retries to the shared service', async () => {
   const fetchMock = transport({ error: { code: 503, message: 'Unavailable', status: 'UNAVAILABLE' } }, 503);
   await expect(geminiProvider('test-key', 'test-model').generate(call)).rejects.toMatchObject({ status: 503 });
   expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['API_KEY_INVALID', 401],
+  ['INVALID_REQUEST', 400],
+])('maps Gemini 400 ErrorInfo reason %s without returning upstream details', async (reason, expectedStatus) => {
+  const fetchMock = transport({ error: {
+    code: 400, message: 'Fixture provider detail', status: 'INVALID_ARGUMENT',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', domain: 'googleapis.com', reason }],
+  } }, 400);
+  await expect(geminiProvider('test-key', 'test-model').generate(call)).rejects.toEqual({ status: expectedStatus });
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it('carries Retry-After out of the Gemini SDK without forwarding the upstream body', async () => {
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(
+    { error: { code: 429, message: 'Fixture provider detail' } }, { status: 429, headers: { 'Retry-After': '3' } },
+  ));
+  vi.stubGlobal('fetch', fetchMock);
+  await expect(geminiProvider('test-key', 'test-model').generate(call)).rejects.toEqual({ status: 429, retryAfterMs: 3000 });
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it('passes inline PDFs and screenshots through the same Gemini structured-output request', async () => {
+  const bytes = Buffer.from('fixture');
+  const sources: AiSource[] = [
+    { kind: 'image', mimeType: 'image/png', bytes },
+    { kind: 'pdf', mimeType: 'application/pdf', bytes },
+  ];
+  for (const source of sources) {
+    const fetchMock = transport({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: output }] } }] });
+    const provider = geminiProvider('test-key', 'gemini-3.5-flash-lite');
+    expect(provider.capabilities?.inputs).toContain(source.kind);
+    await provider.generate({ ...call, source });
+    const request = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(request.contents[0].parts[1]).toEqual({ inlineData: {
+      mimeType: source.kind === 'pdf' ? 'application/pdf' : 'image/png', data: bytes.toString('base64'),
+    } });
+    expect(request.generationConfig.responseJsonSchema).toEqual(call.jsonSchema);
+    expect(request.tools ?? []).toEqual([]);
+  }
+});
+
+it('sends fetched website text without enabling a Gemini retrieval tool', async () => {
+  const fetchMock = transport({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: output }] } }] });
+  const source = { kind: 'url', url: 'https://example.org/jobs', text: 'Job title: Analyst' } as const;
+  await geminiProvider('test-key', 'gemini-3.6-flash').generate({ ...call, source });
+  const request = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+  expect(JSON.parse(request.contents[0].parts[1].text)).toEqual(source);
+  expect(request.tools ?? []).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it('sends related screenshot bytes in order with source indices and no tools', async () => {
+  const fetchMock = transport({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: output }] } }] });
+  const images = ['first', 'second'].map((value) => ({ mimeType: 'image/webp', bytes: Buffer.from(value) }));
+  await geminiProvider('test-key', 'gemini-3.6-flash').generate({ ...call, source: { kind: 'image_set', images } });
+  const payload = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+  expect(payload.contents[0].parts).toEqual([
+    { text: call.input },
+    { text: 'Source image 1' }, { inlineData: { mimeType: 'image/webp', data: images[0]!.bytes.toString('base64') } },
+    { text: 'Source image 2' }, { inlineData: { mimeType: 'image/webp', data: images[1]!.bytes.toString('base64') } },
+  ]);
+  expect(payload.tools ?? []).toEqual([]);
+});
+
+it('uploads a staged PDF through the real Gemini SDK transport, uses fileData and deletes it', async () => {
+  let resource = '';
+  const visited: string[] = [];
+  const uploadEndpoint = 'https://generativelanguage.googleapis.com/test-resumable-upload';
+  const fileUri = () => 'https://generativelanguage.googleapis.com/v1beta/' + resource;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (url.includes('/upload/v1beta/files')) {
+      expect(new Headers(init?.headers).get('x-goog-upload-command')).toBe('start');
+      resource = JSON.parse(String(init?.body)).file.name;
+      visited.push('start');
+      return new Response(null, { headers: { 'x-goog-upload-url': uploadEndpoint } });
+    }
+    if (url.includes('test-resumable-upload')) {
+      expect(new Headers(init?.headers).get('x-goog-upload-command')).toContain('finalize');
+      visited.push('upload');
+      return Response.json({ file: { name: resource, state: 'PROCESSING' } }, { headers: { 'x-goog-upload-status': 'final' } });
+    }
+    if (url.includes(':generateContent')) {
+      const request = JSON.parse(String(init?.body));
+      expect(request.contents[0].parts[1]).toEqual({ fileData: { fileUri: fileUri(), mimeType: 'application/pdf' } });
+      expect(request.tools ?? []).toEqual([]);
+      visited.push('infer');
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: output }] } }] });
+    }
+    if (init?.method === 'DELETE') {
+      expect(url).toContain(resource);
+      visited.push('delete');
+      return Response.json({});
+    }
+    expect(url).toContain(resource);
+    visited.push('poll');
+    return Response.json({ name: resource, uri: fileUri(), state: 'ACTIVE' });
+  }));
+  const model = geminiProvider('test-key', 'gemini-3.6-flash');
+  await expect(model.generate({ ...call, source: {
+    kind: 'pdf', mimeType: 'application/pdf', bytes: Buffer.from('fixture'), useFilesApi: true,
+  } })).resolves.toMatchObject({ text: output });
+  expect(visited).toEqual(['start', 'upload', 'poll', 'infer', 'delete']);
+  expect(await AiPdfRemoteFile.findById(resource).lean()).toBeNull();
 });
 
 it('requests strict JSON from OpenAI Responses without storing or attaching tools', async () => {

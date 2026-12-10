@@ -136,7 +136,7 @@ export const adminAnalyticsService = {
     const start = startOfTodayIST();
     const nextWeek = new Date(start.getTime() + 7 * 86_400_000);
     const activeFilter = publicJobFilter(start);
-    const deadlines = { status: 'published', lastDateToApply: { $gte: start, $lt: nextWeek } };
+    const deadlines = { status: 'published' as const, lastDateToApply: { $gte: start, $lt: nextWeek } };
     const [statusRows, activeJobs, companies, verifiedCompanies, users, employers, pendingSubmissions, openReports,
       activeUsers, pendingEmployers, articles, savedJobs, reports, pendingVerifications, closingSoon, upcomingDeadlines, newsletterSubscribers] = await Promise.all([
       Job.aggregate<{ _id: string; n: number; clicks: number; featured: number; scheduled: number }>([

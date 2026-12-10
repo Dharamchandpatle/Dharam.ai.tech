@@ -18,6 +18,7 @@ export * from './schemas/notifications-log';
 export * from './schemas/catalog-admin';
 export * from './schemas/employer';
 export * from './schemas/import';
+export * from './schemas/universal-import';
 export * from './schemas/notifications';
 export * from './schemas/seo';
 export * from './schemas/site-content';

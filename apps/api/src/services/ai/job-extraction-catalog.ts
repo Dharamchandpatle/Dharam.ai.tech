@@ -90,7 +90,7 @@ export async function findJobExtractionDuplicates(input: {
   const markets = new Set(input.places.flatMap((place) => [cityKey(place.name ?? place.state ?? place.country)].filter(Boolean)));
   const locationIds = new Set(input.placeIds);
   const companyIds = new Set(input.companyIds);
-  const active = { status: { $ne: 'archived' }, ...(input.existingJobId && { _id: { $ne: input.existingJobId } }) };
+  const active = { status: { $ne: 'archived' as const }, ...(input.existingJobId && { _id: { $ne: input.existingJobId } }) };
   const select = 'title companyName company locations dedupe applyUrl status slug';
   const normalizedRows = company && title
     ? Job.find({ ...active, 'dedupe.companyKey': company, 'dedupe.titleKey': title }).select(select).limit(100).lean()

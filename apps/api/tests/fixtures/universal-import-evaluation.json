@@ -1,0 +1,138 @@
+{
+  "text": {
+    "value": "Job title: Evaluation Analyst\nCompany: Evaluation Labs\nDescription: Review quantitative reports and maintain hiring records.\nApplication deadline: 31 December 2031\nApply: https://jobs.example.org/evaluation-analyst",
+    "expected": {
+      "title": "Evaluation Analyst",
+      "companyName": "Evaluation Labs",
+      "description": "Review quantitative reports and maintain hiring records.",
+      "lastDateToApply": "2031-12-31",
+      "applyUrl": "https://jobs.example.org/evaluation-analyst"
+    },
+    "missing": [
+      "salaryMin",
+      "salaryMax"
+    ],
+    "providerTokens": {
+      "input": 130,
+      "output": 92,
+      "total": 222
+    }
+  },
+  "image": {
+    "lines": [
+      "Evaluation Field Coordinator",
+      "Full-time - Onsite",
+      "Application details pending"
+    ],
+    "expected": {
+      "title": "Evaluation Field Coordinator",
+      "jobType": "full_time",
+      "workMode": "onsite"
+    },
+    "missing": [
+      "applyUrl",
+      "lastDateToApply"
+    ],
+    "providerTokens": {
+      "input": 310,
+      "output": 81,
+      "total": 391
+    }
+  },
+  "pdf": {
+    "file": "recruitment-notice.pdf",
+    "expected": [
+      {
+        "title": "Survey Technician",
+        "referenceNumber": "AE-01",
+        "companyName": "Atlas Engineering Board",
+        "governmentAdvertisementNumber": "AEB/2031/04"
+      },
+      {
+        "title": "Records Analyst",
+        "referenceNumber": "AE-02",
+        "companyName": "Atlas Engineering Board",
+        "governmentAdvertisementNumber": "AEB/2031/04"
+      }
+    ],
+    "missing": [
+      "salaryMin"
+    ],
+    "providerTokens": {
+      "input": 846,
+      "output": 205,
+      "total": 1051
+    }
+  },
+  "url": {
+    "value": "https://jobs.example.org/evaluation-posting",
+    "posting": {
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      "title": "Evaluation Maintainer",
+      "description": "Maintain published releases and update the internal documentation for hiring operations.",
+      "hiringOrganization": {
+        "@type": "Organization",
+        "name": "Evaluation Labs"
+      },
+      "employmentType": "FULL_TIME",
+      "validThrough": "2031-12-31"
+    },
+    "expected": {
+      "title": "Evaluation Maintainer",
+      "companyName": "Evaluation Labs",
+      "jobType": "full_time"
+    },
+    "missing": [
+      "salaryMax"
+    ]
+  },
+  "csv": {
+    "headers": [
+      "Job title",
+      "Company",
+      "Description",
+      "Job type",
+      "Work mode",
+      "Experience level"
+    ],
+    "row": [
+      "Evaluation Operator",
+      "Evaluation Labs",
+      "Operate the hiring data pipeline and review monitoring reports.",
+      "Full-time",
+      "Remote",
+      "Fresher"
+    ],
+    "expected": {
+      "title": "Evaluation Operator",
+      "companyName": "Evaluation Labs",
+      "jobType": "full_time",
+      "workMode": "remote",
+      "experienceLevel": "fresher"
+    },
+    "missing": [
+      "applyUrl"
+    ]
+  },
+  "xlsx": {
+    "headers": [
+      "Job title",
+      "Company",
+      "Openings"
+    ],
+    "row": [
+      "Evaluation Engineer",
+      "Evaluation Labs",
+      "7"
+    ],
+    "expected": {
+      "title": "Evaluation Engineer",
+      "companyName": "Evaluation Labs",
+      "openings": 7
+    },
+    "missing": [
+      "salaryMin"
+    ]
+  }
+}

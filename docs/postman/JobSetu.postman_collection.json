@@ -268,6 +268,586 @@
       ]
     },
     {
+      "name": "Admin Universal AI Importer",
+      "item": [
+        {
+          "name": "POST /api/v1/admin/ai/imports/connection-test",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/connection-test",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import, ai:test\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"fast\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/imports/options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/options",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/imports/sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions?page=1",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions?source=text&target=job&mode=automatic&multiple=false&seo=false",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.\nUse source=url and put the public website address in value for URL intake.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"Synthetic Example Company is hiring a remote Support Analyst.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"importSessionId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /api/v1/admin/ai/imports/sessions/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import, ai:manage\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/imports/sessions/:id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/:id/cancel",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}/cancel",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/:id/complete",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}/complete",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/v1/admin/ai/imports/sessions/:id/items/:index/company-draft",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}/items/{{index}}/company-draft",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import, company:manage\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Example Company\",\n  \"slug\": \"\",\n  \"type\": \"\",\n  \"website\": \"\",\n  \"careersUrl\": \"\",\n  \"industry\": \"\",\n  \"headquarters\": \"\",\n  \"size\": \"\",\n  \"foundedYear\": \"\",\n  \"logoUrl\": \"\",\n  \"coverUrl\": \"\",\n  \"linkedin\": \"\",\n  \"twitter\": \"\",\n  \"officialProfile\": \"\",\n  \"metaTitle\": \"\",\n  \"metaDescription\": \"\",\n  \"officeLocations\": \"\",\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/v1/admin/ai/imports/sessions/:id/items/:index/review",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}/items/{{index}}/review",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"edits\": {\n    \"title\": \"Support Analyst\"\n  },\n  \"reviewed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/:id/items/:index/save",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/{{importSessionId}}/items/{{index}}/save",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Example test listing\",\n  \"description\": \"A reviewed listing for the isolated test database.\",\n  \"companyId\": \"{{lastId}}\",\n  \"jobType\": \"full_time\",\n  \"workMode\": \"remote\",\n  \"experienceLevel\": \"entry\",\n  \"publishNow\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/images",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/images?target=job&multiple=false",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"importSessionId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/pdf",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/pdf?target=job&multiple=true",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "pdf",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"importSessionId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/sessions/upload",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/octet-stream"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/sessions/upload?source=xlsx&target=job&filename=jobs.xlsx&multiple=true",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.\nSelect a local workbook or CSV, then update source and filename together.",
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"importSessionId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/imports/settings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/settings",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import, ai:read\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/ai/imports/spreadsheets/preview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/octet-stream"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/spreadsheets/preview?source=xlsx&target=job&filename=jobs.xlsx",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import\nBody schema: none\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.\nSelect a local workbook or CSV, then update source and filename together.",
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/imports/usage",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/imports/usage?days=7",
+            "description": "Source: apps/api/src/routes/admin-universal-import.routes.ts\nPermissions: ai:universal_import, ai:read\nBody schema: none\nQuery schema: none\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Admin analytics",
       "item": [
         {
@@ -8024,6 +8604,20 @@
           ]
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "lastId",
+      "value": ""
+    },
+    {
+      "key": "importSessionId",
+      "value": ""
+    },
+    {
+      "key": "index",
+      "value": "0"
     }
   ]
 }

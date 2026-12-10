@@ -1,7 +1,13 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/server.ts', 'src/db/bootstrap-cli.ts', 'src/db/seed-cli.ts', 'src/db/sync-indexes.ts'],
+  entry: {
+    server: 'src/server.ts',
+    'db/bootstrap-cli': 'src/db/bootstrap-cli.ts',
+    'db/seed-cli': 'src/db/seed-cli.ts',
+    'db/sync-indexes': 'src/db/sync-indexes.ts',
+    'pdf-import-worker': 'src/jobs/pdf-import-worker.mjs',
+  },
   format: ['esm'],
   platform: 'node',
   target: 'node20',

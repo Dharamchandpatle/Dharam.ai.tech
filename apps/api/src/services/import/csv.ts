@@ -9,15 +9,38 @@ export interface ParsedCsv {
   malformed: { line: number; message: string }[];
 }
 
-export function parseCsvText(input: string): ParsedCsv {
+export function parseCsvText(input: string, limits?: { rows: number; columns: number; onRow?: (line: number) => void }): ParsedCsv {
+  const { records, malformed } = readCsvRecords(input, limits);
+  const headers = records[0]?.cells.map((h) => h.trim()) ?? [];
+  const rows: Record<string, string>[] = [];
+  for (const { line, cells } of records.slice(1)) {
+    if (cells.length !== headers.length) {
+      malformed.push({ line, message: `Expected ${headers.length} columns but found ${cells.length}.` });
+      continue;
+    }
+    rows.push(Object.fromEntries(headers.map((header, index) => [header, cells[index]!])));
+    limits?.onRow?.(line);
+  }
+  return { headers, rows, malformed };
+}
+
+export function readCsvRecords(input: string, limits?: { rows: number; columns: number; strict?: boolean }) {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  const records: string[][] = [];
+  const records: { line: number; cells: string[] }[] = [];
   let field = '';
   let row: string[] = [];
   let inQuotes = false;
-  const lineOf: number[] = [];
+  let closedQuote = false;
   let line = 1;
   let recordStartLine = 1;
+  const malformedRecord = (message: string) => ({ records: [], malformed: [{ line: recordStartLine, message }] });
+  function finishRecord() {
+    row.push(field);
+    if (limits && row.length > limits.columns) throw new RangeError('CSV exceeds the permitted column count.');
+    if (row.length === 1 && row[0] === '') return;
+    if (limits && records.length >= limits.rows) throw new RangeError('CSV exceeds the permitted row count.');
+    records.push({ line: recordStartLine, cells: row });
+  }
 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
@@ -28,57 +51,40 @@ export function parseCsvText(input: string): ParsedCsv {
           i++;
         } else {
           inQuotes = false;
+          closedQuote = true;
         }
       } else {
-        if (ch === '\n') line++;
+        if (ch === '\n' || (ch === '\r' && text[i + 1] !== '\n')) line++;
         field += ch;
       }
       continue;
     }
+    if (limits?.strict && closedQuote && ch !== ',' && ch !== '\r' && ch !== '\n') {
+      return malformedRecord('Unexpected text after a quoted field.');
+    }
     if (ch === '"') {
+      if (limits?.strict && field) return malformedRecord('Unexpected quote in an unquoted field.');
       inQuotes = true;
     } else if (ch === ',') {
       row.push(field);
+      if (limits && row.length >= limits.columns) throw new RangeError('CSV exceeds the permitted column count.');
       field = '';
+      closedQuote = false;
     } else if (ch === '\r' || ch === '\n') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(field);
+      finishRecord();
       field = '';
-      if (!(row.length === 1 && row[0] === '')) {
-        records.push(row);
-        lineOf.push(recordStartLine);
-      }
       row = [];
+      closedQuote = false;
       line++;
       recordStartLine = line;
     } else {
       field += ch;
     }
   }
-  if (inQuotes) return { headers: [], rows: [], malformed: [{ line: recordStartLine, message: 'A quoted field is never closed.' }] };
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    records.push(row);
-    lineOf.push(recordStartLine);
-  }
-  if (records.length === 0) return { headers: [], rows: [], malformed: [] };
-
-  const headers = records[0]!.map((h) => h.trim());
-  const malformed: ParsedCsv['malformed'] = [];
-  const rows: Record<string, string>[] = [];
-  for (let r = 1; r < records.length; r++) {
-    const cells = records[r]!;
-    if (cells.length !== headers.length) {
-      malformed.push({ line: lineOf[r]!, message: `Expected ${headers.length} columns but found ${cells.length}.` });
-      continue;
-    }
-    const obj: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      obj[h] = cells[idx]!;
-    });
-    rows.push(obj);
-  }
-  return { headers, rows, malformed };
+  if (inQuotes) return malformedRecord('A quoted field is never closed.');
+  if (field !== '' || row.length > 0) finishRecord();
+  return { records, malformed: [] as ParsedCsv['malformed'] };
 }
 
 /** Serialises rows for a download. Formula-like cells are neutralised, as in the admin exports. */

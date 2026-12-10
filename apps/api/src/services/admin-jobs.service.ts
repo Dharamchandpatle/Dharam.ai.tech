@@ -299,7 +299,8 @@ export const adminJobsService = {
     const doc = await Job.findById(id);
     if (!doc) throw ApiError.notFound('Job');
     assertTransition(action, doc.status, doc.lastDateToApply ?? null);
-    if (env.REQUIRE_STAFF_JOB_REVIEW && (action === 'publish' || action === 'schedule') && (doc.status === 'draft' || doc.status === 'pending_review')) {
+    const requiresReview = env.REQUIRE_STAFF_JOB_REVIEW || doc.attribution?.sourceIdentifier?.startsWith('universal-ai:');
+    if (requiresReview && (action === 'publish' || action === 'schedule') && (doc.status === 'draft' || doc.status === 'pending_review')) {
       throw ApiError.conflict('Complete job review before publication.');
     }
     if (action === 'cancel_schedule' && !doc.publishAt) throw ApiError.conflict('This job has no scheduled publishing time.');

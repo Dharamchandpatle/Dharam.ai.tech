@@ -33,8 +33,9 @@ export function createApp(): Express {
   app.use(compression());
   const standardJson = express.json({ limit: '100kb' });
   app.use((req, res, next) => {
-    // These two routes parse JSON after checking staff access, with a separate byte limit.
-    if (req.method === 'POST' && /^\/api\/v1\/admin\/ai\/(?:jobs|companies)\/extract\/?$/i.test(req.path)) return next();
+    // AI source bodies are parsed only after checking staff access, with their own limits.
+    if (req.method === 'POST' && /^\/api\/v1\/admin\/ai\/(?:(?:jobs|companies)\/extract|imports\/sessions(?:\/(?:upload|images|pdf))?)\/?$/i.test(req.path)) return next();
+    if (['POST', 'PATCH'].includes(req.method) && /^\/api\/v1\/admin\/ai\/imports\/sessions\/[a-f\d]{24}\/items\/\d+\/(?:review|save)\/?$/i.test(req.path)) return next();
     return standardJson(req, res, next);
   });
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));

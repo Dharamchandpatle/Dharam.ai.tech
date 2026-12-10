@@ -4,6 +4,7 @@ import ts from 'typescript';
 
 const root = resolve(import.meta.dirname, '..');
 const routeDir = join(root, 'apps/api/src/routes');
+const importPrefix = '/api/v1/admin/ai/imports';
 const prefixes = {
   healthRouter: '/', apiV1Router: '/api/v1', authRouter: '/api/v1/auth', meRouter: '/api/v1/me',
   publicNotificationRouter: '/api/v1/notifications', publicSeoRouter: '/api/v1/seo',
@@ -12,6 +13,7 @@ const prefixes = {
   adminCompaniesRouter: '/api/v1/admin/companies', adminArticleRouter: '/api/v1/admin/articles',
   adminCmsRouter: '/api/v1/admin/cms', importRouter: '/api/v1/admin/import',
   adminAiRouter: '/api/v1/admin/ai',
+  adminUniversalImportRouter: importPrefix,
   adminNotificationRouter: '/api/v1/admin', adminSeoRouter: '/api/v1/admin/seo',
   adminSettingsRouter: '/api/v1/admin/settings',
   r: ['/api/v1/admin/categories', '/api/v1/admin/skills', '/api/v1/admin/locations'],
@@ -34,6 +36,7 @@ for (const file of routeFiles) {
       if (['get', 'post', 'put', 'patch', 'delete'].includes(method) && router in prefixes && node.arguments.length) {
         const text = node.getText(ast);
         const permission = [...text.matchAll(/requirePermission\((['"`])([^'"`]+)\1\)/g)].map((match) => match[2]);
+        if (router === 'adminUniversalImportRouter') permission.unshift('ai:universal_import');
         const bodySchema = text.match(/body:\s*([A-Za-z][A-Za-z0-9_]*)/)?.[1] ?? null;
         const querySchema = text.match(/query:\s*([A-Za-z][A-Za-z0-9_]*)/)?.[1] ?? null;
         const prefixesForRouter = Array.isArray(prefixes[router]) ? prefixes[router] : [prefixes[router]];
@@ -91,11 +94,33 @@ const exampleBodies = {
   'POST /api/v1/admin/ai/connection-test': {},
   'POST /api/v1/admin/ai/jobs/extract': { text: 'Synthetic Example Company is hiring a remote, full-time Support Analyst. Experience: 2 years. Apply: https://careers.example.org/support-analyst', includeSeo: false },
   'POST /api/v1/admin/ai/companies/extract': { text: 'Synthetic Example Company\nIndustry: Software\nFounded: 2020\nWebsite: https://example.org', includeSeo: false },
+  [`POST ${importPrefix}/connection-test`]: { mode: 'fast' },
+  [`POST ${importPrefix}/sessions`]: { value: 'Synthetic Example Company is hiring a remote Support Analyst.' },
+  [`PATCH ${importPrefix}/sessions/:id/items/:index/review`]: { edits: { title: 'Support Analyst' }, reviewed: true },
+  [`PATCH ${importPrefix}/sessions/:id/items/:index/company-draft`]: {
+    name: 'Example Company', slug: '', type: '', website: '', careersUrl: '', industry: '', headquarters: '', size: '',
+    foundedYear: '', logoUrl: '', coverUrl: '', linkedin: '', twitter: '', officialProfile: '', metaTitle: '', metaDescription: '',
+    officeLocations: '', description: '',
+  },
+  [`POST ${importPrefix}/sessions/:id/items/:index/save`]: {
+    title: 'Example test listing', description: 'A reviewed listing for the isolated test database.', companyId: '{{lastId}}',
+    jobType: 'full_time', workMode: 'remote', experienceLevel: 'entry', publishNow: false,
+  },
+};
+const importerIntake = {
+  '/sessions': { query: 'source=text&target=job&mode=automatic&multiple=false&seo=false' },
+  '/sessions/upload': { query: 'source=xlsx&target=job&filename=jobs.xlsx&multiple=true', binary: true },
+  '/spreadsheets/preview': { query: 'source=xlsx&target=job&filename=jobs.xlsx', binary: true },
+  '/sessions/images': { query: 'target=job&multiple=false', part: 'images' },
+  '/sessions/pdf': { query: 'target=job&multiple=true', part: 'pdf' },
 };
 for (const entry of entries) {
-  const group = entry.path.startsWith('/api/v1/admin/') ? `Admin ${entry.path.split('/')[4]}` : entry.path.split('/')[3] ?? 'Health';
+  const importer = entry.path.startsWith(importPrefix + '/');
+  const startsImport = importer && entry.method === 'POST' && entry.path.startsWith(importPrefix + '/sessions')
+    && Object.hasOwn(importerIntake, entry.path.slice(importPrefix.length));
+  const group = importer ? 'Admin Universal AI Importer' : entry.path.startsWith('/api/v1/admin/') ? `Admin ${entry.path.split('/')[4]}` : entry.path.split('/')[3] ?? 'Health';
   if (!groups.has(group)) groups.set(group, []);
-  const path = entry.path.replace(/:id\b/g, '{{lastId}}').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{{$1}}');
+  const path = entry.path.replace(/:id\b/g, importer ? '{{importSessionId}}' : '{{lastId}}').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{{$1}}');
   const item = { name: `${entry.method} ${entry.path}`, request: { method: entry.method, header: [], url: `{{baseUrl}}${path}`,
     description: `Source: ${entry.source}\nPermissions: ${entry.permission.join(', ') || 'No route-specific permission'}\nBody schema: ${entry.bodySchema ?? 'none'}\nQuery schema: ${entry.querySchema ?? 'none'}` },
     event: [{ listen: 'test', script: { type: 'text/javascript', exec: [
@@ -105,11 +130,11 @@ for (const entry of entries) {
       '    const body = pm.response.json(); pm.expect(body).to.have.property("requestId");',
       '  }',
       '});',
-      'if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get("Content-Type")?.includes("application/json")) {',
+      ...(!importer || startsImport ? ['if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get("Content-Type")?.includes("application/json")) {',
       '  const data = pm.response.json().data;',
       '  const id = data?.id ?? data?.job?.id ?? data?.article?.id;',
-      '  if (id) pm.collectionVariables.set("lastId", String(id));',
-      '}',
+      `  if (id) pm.collectionVariables.set("${importer ? 'importSessionId' : 'lastId'}", String(id));`,
+      '}'] : []),
     ] } }] };
   if (entry.path.startsWith('/api/v1/admin/ai/') && entry.method === 'POST') {
     item.request.description += '\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.';
@@ -119,9 +144,30 @@ for (const entry of entries) {
     item.request.body = { mode: 'raw', raw: JSON.stringify(exampleBodies[`${entry.method} ${entry.path}`] ?? {}, null, 2), options: { raw: { language: 'json' } } };
   }
   if (entry.path === '/api/v1/auth/login') item.request.body = { mode: 'raw', raw: JSON.stringify({ email: '{{adminEmail}}', password: '{{adminPassword}}', accountType: 'admin' }, null, 2), options: { raw: { language: 'json' } } };
+  if (importer) {
+    item.request.description += '\nSee docs/AI_API_GUIDE.md for target permissions, review fields and save bodies.';
+    const route = entry.path.slice(importPrefix.length);
+    const intake = entry.method === 'POST' ? importerIntake[route] : undefined;
+    if (intake) {
+      item.request.url += '?' + intake.query;
+      if (route !== '/spreadsheets/preview') item.request.header.push({ key: 'Idempotency-Key', value: '{{$guid}}' });
+      if (intake.binary) {
+        item.request.header.push({ key: 'Content-Type', value: 'application/octet-stream' });
+        item.request.body = { mode: 'file', file: { src: '' } };
+        item.request.description += '\nSelect a local workbook or CSV, then update source and filename together.';
+      }
+      if (intake.part) item.request.body = { mode: 'formdata', formdata: [{ key: intake.part, type: 'file', src: [] }] };
+    }
+    if (route === '/sessions') {
+      if (entry.method === 'GET') item.request.url += '?page=1';
+      if (entry.method === 'POST') item.request.description += '\nUse source=url and put the public website address in value for URL intake.';
+    }
+    if (route === '/usage') item.request.url += '?days=7';
+  }
   groups.get(group).push(item);
 }
 postman.item = [...groups].map(([name, item]) => ({ name, item }));
+postman.variable = [{ key: 'lastId', value: '' }, { key: 'importSessionId', value: '' }, { key: 'index', value: '0' }];
 const out = join(root, 'docs');
 mkdirSync(join(out, 'postman'), { recursive: true });
 writeFileSync(join(out, 'openapi.json'), JSON.stringify(api, null, 2) + '\n');
@@ -129,7 +175,6 @@ writeFileSync(join(out, 'postman', 'JobSetu.postman_collection.json'), JSON.stri
 writeFileSync(join(out, 'postman', 'JobSetu.local.postman_environment.json'), JSON.stringify({ name: 'JobSetu local', values: [
   { key: 'baseUrl', value: 'http://localhost:4000', enabled: true },
   { key: 'adminEmail', value: '', enabled: true }, { key: 'adminPassword', value: '', enabled: true, type: 'secret' },
-  { key: 'lastId', value: '', enabled: true },
 ] }, null, 2) + '\n');
 const adminEntries = entries.filter((entry) => entry.path.startsWith('/api/v1/admin'));
 const apiGuide = [

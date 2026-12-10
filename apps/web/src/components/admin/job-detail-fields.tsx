@@ -4,6 +4,7 @@ import { MediaPicker } from '@/components/admin/media-picker';
 import { humanize } from '@/components/admin/admin-data';
 import { Input, Select, Textarea } from '@/components/ui/form-controls';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { jobFieldLabels } from './job-form-draft';
 
 const TEXT_SECTIONS = {
   responsibilities: 'Roles and responsibilities',
@@ -18,6 +19,16 @@ export function jobDetailFields(data: FormData): AdminJobDetailsInput {
   const lines = (name: string) => text(name).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const salaryMin = numeric('salaryMin');
   const salaryMax = numeric('salaryMax');
+  const government = {
+    department: text('governmentDepartment') || null,
+    advertisementNumber: text('governmentAdvertisementNumber') || null,
+    totalVacancies: numeric('governmentTotalVacancies'),
+    applicationFee: text('governmentApplicationFee') || null,
+    ageLimit: text('governmentAgeLimit') || null,
+    selectionProcess: lines('governmentSelectionProcess'),
+    officialNotificationUrl: text('governmentNotificationUrl') || null,
+  };
+  const hasGovernment = Object.values(government).some((value) => Array.isArray(value) ? value.length > 0 : value !== null);
   const details = {
     slug: text('slug') || undefined,
     experience: { min: numeric('experienceMin') ?? 0, max: numeric('experienceMax') },
@@ -31,12 +42,15 @@ export function jobDetailFields(data: FormData): AdminJobDetailsInput {
     educationLevels: data.getAll('educationLevels') as AdminJobDetailsInput['educationLevels'],
     responsibilities: lines('responsibilities'), requirements: lines('requirements'), qualifications: lines('qualifications'), benefits: lines('benefits'),
     officialSourceUrl: text('officialSourceUrl') || null,
+    ...(hasGovernment && { government }),
     seo: { metaTitle: text('metaTitle') || null, metaDescription: text('metaDescription') || null, socialImage: text('socialImage') || null },
   };
   return details;
 }
 
-export function JobDetailFields({ detail, onMediaChange }: { detail?: AdminJobDetailsInput; onMediaChange?: () => void }) {
+export function JobDetailFields({ detail, onMediaChange, recruitment = false }: {
+  detail?: AdminJobDetailsInput; onMediaChange?: (url: string | null) => void; recruitment?: boolean;
+}) {
   const { can } = useAdminPerms();
   const [image, setImage] = useState(detail?.seo?.socialImage ?? '');
   const canPickMedia = ['article:read', 'article:create', 'article:update', 'company:update', 'company:manage'].some(can);
@@ -66,8 +80,30 @@ export function JobDetailFields({ detail, onMediaChange }: { detail?: AdminJobDe
       <label className="grid gap-1 text-sm">SEO title<Input name="metaTitle" maxLength={70} defaultValue={detail?.seo?.metaTitle ?? ''} /></label>
       <label className="grid gap-1 text-sm">SEO description<Input name="metaDescription" maxLength={170} defaultValue={detail?.seo?.metaDescription ?? ''} /></label>
       <div><label className="grid gap-1 text-sm">Social sharing image URL<Input name="socialImage" value={image} onChange={(event) => setImage(event.target.value)} /></label>
-        {canPickMedia && <MediaPicker onSelect={(url) => { setImage(url); onMediaChange?.(); }} />}
+        {canPickMedia && <MediaPicker onSelect={(url) => { setImage(url); onMediaChange?.(url); }} />}
       </div>
     </div>
+    {recruitment && <fieldset className="space-y-3 border-t border-border pt-3">
+      <legend className="font-medium">Recruitment notification</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {([
+          ['governmentDepartment', 'department', 200],
+          ['governmentAdvertisementNumber', 'advertisementNumber', 100],
+          ['governmentApplicationFee', 'applicationFee', 300],
+          ['governmentAgeLimit', 'ageLimit', 200],
+        ] as const).map(([name, field, limit]) => <label key={name} className="grid gap-1 text-sm">{jobFieldLabels[name]}
+          <Input name={name} maxLength={limit} defaultValue={detail?.government?.[field] ?? ''} />
+        </label>)}
+        <label className="grid gap-1 text-sm">{jobFieldLabels.governmentTotalVacancies}
+          <Input name="governmentTotalVacancies" type="number" min={1} step={1} defaultValue={detail?.government?.totalVacancies ?? ''} />
+        </label>
+        <label className="grid gap-1 text-sm">{jobFieldLabels.governmentNotificationUrl}
+          <Input name="governmentNotificationUrl" type="url" maxLength={500} defaultValue={detail?.government?.officialNotificationUrl ?? ''} />
+        </label>
+      </div>
+      <label className="grid gap-1 text-sm">{jobFieldLabels.governmentSelectionProcess} (one step per line)
+        <Textarea name="governmentSelectionProcess" rows={3} defaultValue={detail?.government?.selectionProcess?.join('\n') ?? ''} />
+      </label>
+    </fieldset>}
   </details>;
 }

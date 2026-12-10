@@ -1,4 +1,4 @@
-import { ARTICLE_CATEGORIES, type AdminArticleDTO, type ArticleCategory, type ArticleCreateInput, type ArticleUpdateInput } from '@jobsetu/shared';
+import { ARTICLE_CATEGORIES, type AdminArticleDTO, type AiImportItem, type ArticleCategory, type ArticleCreateInput, type ArticleUpdateInput } from '@jobsetu/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -161,7 +161,7 @@ interface Form {
   title: string;
   slug: string;
   excerpt: string;
-  category: ArticleCategory;
+  category: ArticleCategory | '';
   tags: string;
   content: string;
   bodyFormat: 'plain' | 'markdown';
@@ -239,7 +239,7 @@ function bodyFrom(f: Form, original: AdminArticleDTO | null): ArticleCreateInput
     excerpt: f.excerpt.trim() || null,
     content: f.content.replace(/\r\n/g, '\n'),
     bodyFormat: f.bodyFormat,
-    category: f.category,
+    category: f.category as ArticleCategory,
     tags: f.tags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 10),
     status: f.status,
     coverAlt: f.coverAlt.trim(),
@@ -269,12 +269,43 @@ export function AdminArticleEditorPage() {
   return <StaffPermission permission={id === 'new' ? 'article:create' : 'article:read'}><ArticleEditor id={id} key={id} /></StaffPermission>;
 }
 
-function ArticleEditor({ id }: { id: string }) {
+export function articleImportFields(item: AiImportItem): Form {
+  const string = (field: string) => typeof item.fields[field] === 'string' ? String(item.fields[field]) : '';
+  const list = (field: string) => {
+    const values = item.fields[field];
+    return Array.isArray(values) ? values.filter((value): value is string => typeof value === 'string') : [];
+  };
+  const category = ARTICLE_CATEGORIES.find((value) => value === item.fields.category) ?? '';
+  return {
+    ...EMPTY_FORM, title: string('title'), excerpt: string('excerpt'), category, tags: list('tags').join(', '),
+    content: list('content').join('\n\n'), bodyFormat: 'plain', officialSourceUrl: string('officialSourceUrl'), authorName: string('authorName'),
+    relatedCompanySlugs: [...new Set(item.taxonomyMatches.flatMap(({ field, status, selected }) =>
+      field === 'relatedCompanies' && status === 'matched' && selected?.slug ? [selected.slug] : []))].join(', '),
+  };
+}
+
+type ImportedArticleSave = { id: string; slug: string; status: string; publishAt?: string | null };
+type ArticleImportReview = {
+  publication: boolean;
+  onEdit: (field: string, value: string | boolean) => void;
+  saveDraft: (body: ArticleCreateInput) => Promise<AdminArticleDTO | ImportedArticleSave>;
+  onSaved: (article: ImportedArticleSave) => void;
+};
+
+export const articleImportDraft = (form: Form) => bodyFrom({ ...form, status: 'draft', publishAt: '' }, null);
+
+export function ArticleImportEditor({ item, importKey, id = 'new', initial = articleImportFields(item), review }: {
+  item: AiImportItem; importKey: string; id?: string; initial?: Form; review?: ArticleImportReview;
+}) {
+  return <ArticleEditor id={id} importKey={importKey} initial={initial} importReview={review} />;
+}
+
+function ArticleEditor({ id, importKey, initial = EMPTY_FORM, importReview }: { id: string; importKey?: string; initial?: Form; importReview?: ArticleImportReview }) {
   const isNew = id === 'new';
   const { can } = useAdminPerms();
   const publish = can('article:publish');
   const { account } = useAuth();
-  const localKey = `jobsetu-article-scratch:${account?.id ?? 'staff'}:${id}`;
+  const localKey = `jobsetu-article-scratch:${account?.id ?? 'staff'}:${importKey ?? id}`;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const existing = useQuery({
@@ -295,10 +326,13 @@ function ArticleEditor({ id }: { id: string }) {
   const editingContent = editable && original?.status !== 'review' && original?.status !== 'approved';
   const baseKey = original ? `${original.id}:${original.updatedAt}` : isNew ? 'new' : '';
   // Re-seed the form whenever the stored article changes (first load, or after a save from this page).
-  const form: Form = draft && draft.base === baseKey ? draft.form : original ? formFrom(original) : EMPTY_FORM;
+  const form: Form = draft && draft.base === baseKey ? draft.form : original ? formFrom(original) : initial;
   const setForm = (next: Form) => setDraft({ base: baseKey, form: next });
-  const update = (patch: Partial<Form>) => setForm({ ...form, ...patch });
-  const storedForm = original ? formFrom(original) : EMPTY_FORM;
+  const update = (patch: Partial<Form>) => {
+    setForm({ ...form, ...patch });
+    if (isNew) for (const [field, value] of Object.entries(patch)) importReview?.onEdit(field, value);
+  };
+  const storedForm = original ? formFrom(original) : initial;
   const hasContentChanges = JSON.stringify({ ...form, publishAt: '' }) !== JSON.stringify({ ...storedForm, publishAt: '' });
   useEffect(() => {
     try {
@@ -308,17 +342,20 @@ function ArticleEditor({ id }: { id: string }) {
     } catch { /* The server save remains available if local storage is blocked. */ }
   }, [draft, baseKey, editingContent, localKey, original]);
 
-  const afterSave = (saved: AdminArticleDTO) => {
+  const afterSave = (saved: AdminArticleDTO | ImportedArticleSave) => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'articles'] });
     void queryClient.invalidateQueries({ queryKey: ['admin', 'cms', 'overview'] });
     setSavedAt(new Date().toLocaleTimeString('en-IN', { timeStyle: 'short' }));
     try { sessionStorage.removeItem(localKey); } catch { /* The saved draft is on the server. */ }
-    if (isNew) navigate(`/admin/articles/${saved.id}`, { replace: true });
-    else queryClient.setQueryData(['admin', 'articles', 'detail', id], saved);
+    if (isNew && !importReview) navigate(`/admin/articles/${saved.id}`, { replace: true });
+    else if ('title' in saved) queryClient.setQueryData(['admin', 'articles', 'detail', saved.id], saved);
+    importReview?.onSaved(saved);
     setDraft(null);
   };
   const save = useMutation({
-    mutationFn: (body: ArticleUpdateInput) => isNew ? adminContentService.createArticle(body as ArticleCreateInput) : adminContentService.updateArticle(id, body),
+    mutationFn: (body: ArticleUpdateInput) => isNew
+      ? importReview ? importReview.saveDraft(articleImportDraft(form)) : adminContentService.createArticle(body as ArticleCreateInput)
+      : adminContentService.updateArticle(id, body),
     onSuccess: afterSave,
   });
   const restore = useMutation({
@@ -339,7 +376,7 @@ function ArticleEditor({ id }: { id: string }) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (editingContent) save.mutate(bodyFrom(form, original));
+    if (editingContent && importReview?.publication !== false) save.mutate(bodyFrom(form, original));
   };
   const quick = (status: AdminArticleDTO['status']) => {
     if (!original) return;
@@ -362,15 +399,15 @@ function ArticleEditor({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader
+      {!importKey && <PageHeader
         title={isNew ? 'New article' : form.title || 'Edit article'}
         description={original ? `Last saved ${dateText(original.updatedAt)} · /articles/${original.slug}` : 'Saved as a draft until you publish it.'}
         actions={
           <Link to="/admin/articles" className="text-sm text-muted-foreground hover:text-foreground">Back to articles</Link>
         }
-      />
+      />}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      <div className={importReview ? 'grid min-w-0 gap-6' : 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'}>
         <form onSubmit={onSubmit} className="space-y-6" aria-label="Article editor">
           <fieldset className="min-w-0 space-y-4" disabled={!editingContent || save.isPending}>
           <Card>
@@ -390,7 +427,8 @@ function ArticleEditor({ id }: { id: string }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <Label htmlFor="a-category">Category</Label>
-                  <Select id="a-category" value={form.category} onChange={(e) => update({ category: e.target.value as ArticleCategory })}>
+                  <Select id="a-category" required value={form.category} onChange={(e) => update({ category: e.target.value as ArticleCategory })}>
+                    {importKey && <option value="">Select a category</option>}
                     {ARTICLE_CATEGORIES.map((c) => (
                       <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>
                     ))}
@@ -473,8 +511,8 @@ function ArticleEditor({ id }: { id: string }) {
           </Card>
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Save and status actions">
-            {editingContent && <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : isNew ? 'Create article' : 'Save changes'}</Button>}
+          {importReview?.publication !== false && <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Save and status actions">
+            {editingContent && <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : importKey && isNew ? 'Save hiring update as draft' : isNew ? 'Create article' : 'Save changes'}</Button>}
             {editable && original?.status === 'draft' && <Button type="button" variant="outline" disabled={save.isPending || hasContentChanges} onClick={() => quick('review')}>Submit for review</Button>}
             {editable && publish && original?.status === 'review' && <Button type="button" variant="outline" disabled={save.isPending} onClick={() => quick('approved')}>Approve article</Button>}
             {editable && publish && original?.status === 'approved' && <div className="flex flex-wrap items-end gap-2">
@@ -505,7 +543,7 @@ function ArticleEditor({ id }: { id: string }) {
                 <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>Delete</Button>
               )
             )}
-          </div>
+          </div>}
           {save.isError && <p className="text-sm text-destructive" role="alert">{errorText(save.error)}</p>}
           {remove.isError && <p className="text-sm text-destructive" role="alert">{errorText(remove.error)}</p>}
           {restore.isError && <p className="text-sm text-destructive" role="alert">{errorText(restore.error)}</p>}
@@ -523,14 +561,14 @@ function ArticleEditor({ id }: { id: string }) {
           </Card>}
         </form>
 
-        <aside aria-label="Preview" className="space-y-3 xl:sticky xl:top-20 xl:self-start">
+        <aside aria-label="Preview" className={importReview ? 'min-w-0 break-words' : 'space-y-3 xl:sticky xl:top-20 xl:self-start'}>
           <Card>
             <CardContent className="space-y-3 p-5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Preview</p>
                 <Badge variant={STATUS_VARIANT[form.status]}>{STATUS_LABEL[form.status]}</Badge>
               </div>
-              <p className="text-xs text-muted-foreground">{CATEGORY_LABEL[form.category]}</p>
+              {form.category && <p className="text-xs text-muted-foreground">{CATEGORY_LABEL[form.category]}</p>}
               <h2 className="text-xl font-semibold leading-snug">{form.title || 'Untitled article'}</h2>
               {form.excerpt && <p className="text-sm text-muted-foreground">{form.excerpt}</p>}
               {form.coverImageUrl && <img className="max-h-48 w-full rounded-lg object-contain" src={mediaUrl(form.coverImageUrl)} alt={form.coverAlt} />}

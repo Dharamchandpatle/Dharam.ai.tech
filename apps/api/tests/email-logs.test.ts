@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { beforeAll, afterEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Types } from 'mongoose';
 import { createApp } from '../src/app';
 import { syncRbac } from '../src/db/rbac';
@@ -56,9 +56,10 @@ describe('email delivery log', () => {
     // Asking for a reset must give the same answer whether or not delivery works, so no account is revealed.
     const res = await request(app).post('/api/v1/auth/forgot-password').set('Origin', WEB).send({ email: 'email-log-user@logs.example', accountType: 'user' }).expect(200);
     expect(res.body.data).toBeDefined();
-    const failed = await EmailLog.findOne({ status: 'failed', provider: 'custom' }).lean();
-    expect(failed).not.toBeNull();
-    expect(failed!.error).toBe('provider unreachable');
+    await vi.waitFor(async () => {
+      const failed = await EmailLog.findOne({ status: 'failed', provider: 'custom' }).lean();
+      expect(failed?.error).toBe('provider unreachable');
+    }, { timeout: 5000 });
   });
 
   it('staff with audit_log:read can list the log, filter it, and see only masked addresses', async () => {

@@ -9,10 +9,11 @@ export interface AiAttempt {
   model: string;
   operation: string;
   staffId?: string;
+  sessionId?: string;
   attempt: number;
   latencyMs: number;
   tokens?: AiTokens;
-  status: 'success' | ErrorCode;
+  status: 'success' | 'cache_hit' | 'cancelled' | ErrorCode;
 }
 
 const DAY_MS = 86_400_000;

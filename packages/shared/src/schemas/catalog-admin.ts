@@ -41,7 +41,7 @@ export type LocationAdminInput = z.input<typeof locationAdminSchema>;
 
 /** Site settings. The value type must match the setting's declared `valueType`; the service checks that. */
 export const settingUpdateSchema = z.object({
-  value: z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]),
+  value: z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
 });
 export type SettingUpdateInput = z.input<typeof settingUpdateSchema>;
 

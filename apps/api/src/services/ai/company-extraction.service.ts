@@ -18,7 +18,7 @@ import { findQuote, prepareHiringSource } from './job-extraction-normalize';
 const editableCompany = companyCreateSchema.pick({
   name: true, description: true, industry: true, headquarters: true, officeLocations: true, foundedYear: true,
   size: true, website: true, careersUrl: true, socialLinks: true, type: true, logoUrl: true,
-}).partial().strict();
+}).partial().extend({ type: companyCreateSchema.shape.type.removeDefault().optional() }).strict();
 type Actor = { staffId: string; permissions: readonly string[] | undefined };
 type Warning = { field: string; code: string; message: string };
 

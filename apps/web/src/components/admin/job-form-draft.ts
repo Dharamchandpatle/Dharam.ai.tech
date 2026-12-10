@@ -7,6 +7,8 @@ export const blankJobFields = {
   slug: '', experienceMin: '0', experienceMax: '', openings: '', batches: '', officialSourceUrl: '',
   salaryMin: '', salaryMax: '', currency: 'INR', period: 'year', discloseSalary: false, educationLevels: [] as string[],
   responsibilities: '', requirements: '', qualifications: '', benefits: '', metaTitle: '', metaDescription: '', socialImage: '',
+  governmentDepartment: '', governmentAdvertisementNumber: '', governmentTotalVacancies: '', governmentApplicationFee: '',
+  governmentAgeLimit: '', governmentSelectionProcess: '', governmentNotificationUrl: '',
 };
 export type JobFields = typeof blankJobFields;
 export type JobField = keyof JobFields;
@@ -22,6 +24,9 @@ export const jobFieldLabels: Record<JobField, string> = {
   period: 'Pay period', discloseSalary: 'Display salary', educationLevels: 'Degree eligibility', responsibilities: 'Responsibilities',
   requirements: 'Required qualifications', qualifications: 'Degree names', benefits: 'Benefits',
   metaTitle: 'SEO title', metaDescription: 'SEO description', socialImage: 'Social sharing image',
+  governmentDepartment: 'Recruiting department', governmentAdvertisementNumber: 'Notification number',
+  governmentTotalVacancies: 'Notification vacancies for this post', governmentApplicationFee: 'Application fee',
+  governmentAgeLimit: 'Age criteria', governmentSelectionProcess: 'Selection process', governmentNotificationUrl: 'Official notification URL',
 };
 
 export function initialJobFields(smartImport: boolean): JobFields {

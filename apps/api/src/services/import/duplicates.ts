@@ -18,7 +18,7 @@ export interface DuplicateMatch {
  */
 export async function findDuplicates(candidate: Candidate, sourceId: Types.ObjectId | null): Promise<DuplicateMatch[]> {
   const matches: DuplicateMatch[] = [];
-  const live = { status: { $nin: ['archived'] } };
+  const live = { status: { $nin: ['archived'] as const } };
 
   if (sourceId && candidate.sourceIdentifier) {
     const same = await Job.findOne({ ...live, 'attribution.sourceId': sourceId, 'attribution.sourceIdentifier': candidate.sourceIdentifier })

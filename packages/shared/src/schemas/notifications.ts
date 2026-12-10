@@ -35,7 +35,7 @@ export const announcementCreateSchema = z
     body: z.string().trim().min(20).max(4000),
     category: z.enum(['announcements', 'marketing']),
     audience: z.enum(ANNOUNCEMENT_AUDIENCES),
-    channels: z.object({ email: z.boolean().default(true), inApp: z.boolean().default(true) }).default({}),
+    channels: z.object({ email: z.boolean().default(true), inApp: z.boolean().default(true) }).prefault({}),
     /** Link to a platform page. Relative paths only, so an announcement cannot send people to an unknown site. */
     link: z.string().trim().max(300).regex(/^\/(?![/\\])[^\s\\]*$/, 'Use a path on this site, starting with /').nullable().optional(),
     scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),

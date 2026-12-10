@@ -19,12 +19,17 @@ const PRIVATE_V4: [number, number][] = [
   [0xac100000, 12], // 172.16.0.0/12
   [0xc0000000, 24], // 192.0.0.0/24 IETF protocol assignments
   [0xc0000200, 24], // 192.0.2.0/24 documentation
+  [0xc01fc400, 24], // 192.31.196.0/24 special-purpose
+  [0xc034c100, 24], // 192.52.193.0/24 special-purpose
+  [0xc0586300, 24], // 192.88.99.0/24 deprecated 6to4 relay
   [0xc0a80000, 16], // 192.168.0.0/16
+  [0xc0af3000, 24], // 192.175.48.0/24 special-purpose
   [0xc6120000, 15], // 198.18.0.0/15 benchmarking
   [0xc6336400, 24], // 198.51.100.0/24 documentation
   [0xcb007100, 24], // 203.0.113.0/24 documentation
   [0xe0000000, 4], // 224.0.0.0/4 multicast
   [0xf0000000, 4], // 240.0.0.0/4 reserved, including broadcast
+  [0xa83f8110, 32], // 168.63.129.16 Azure platform virtual IP
 ];
 
 function v4ToInt(address: string): number {
@@ -39,35 +44,39 @@ function inV4Range(address: string, [base, bits]: [number, number]): boolean {
 /** True only for an address that can be reached on the public Internet. */
 export function isPublicIp(address: string): boolean {
   const bare = address.replace(/^\[|\]$/g, '').toLowerCase();
-  const version = isIP(bare);
+  const version = bare.includes('%') ? 0 : isIP(bare);
   if (version === 4) return !PRIVATE_V4.some((range) => inV4Range(bare, range));
   if (version === 6) {
-    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible forms are judged by their IPv4 part.
-    const mapped = bare.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPublicIp(mapped[1]!);
-    if (bare === '::' || bare === '::1') return false;
-    if (/^f[cd]/.test(bare)) return false; // fc00::/7 unique local
-    if (/^fe[89ab]/.test(bare)) return false; // fe80::/10 link-local
-    if (/^ff/.test(bare)) return false; // ff00::/8 multicast
-    if (/^2001:db8:/.test(bare)) return false; // documentation
-    // Accept globally routable unicast only. Exclude transition mechanisms with embedded addresses.
-    return /^[23][0-9a-f]{3}:/.test(bare) && !/^(2002:|2001:0*:|2001::)/.test(bare);
+    // Canonicalizing first handles expanded, mapped and compressed spellings consistently.
+    const normalized = new URL('http://[' + bare + ']').hostname.slice(1, -1);
+    const mapped = /^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(normalized);
+    if (mapped) {
+      const [high, low] = mapped.slice(1).map((part) => Number.parseInt(part, 16)) as [number, number];
+      return isPublicIp([high >> 8, high & 255, low >> 8, low & 255].join('.'));
+    }
+    if (!/^[23][0-9a-f]{3}:/.test(normalized)) return false;
+    const [first, second] = normalized.split(':');
+    const next = Number.parseInt(second || '0', 16);
+    return !(first === '2002' || (first === '2001' && (next < 0x200 || next === 0xdb8))
+      || (first === '3fff' && next < 0x1000) || normalized.startsWith('2620:4f:8000:'));
   }
   return false;
 }
 
 /** Checks the URL text alone: scheme, credentials and host names that are local by definition. */
-export function assertOutboundUrlSyntax(raw: string): URL {
+export function assertOutboundUrlSyntax(raw: string, allowHttp = false): URL {
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
     throw ApiError.badRequest('The address is not a valid URL.');
   }
-  if (u.protocol !== 'https:') throw ApiError.badRequest('Only https addresses are allowed.');
+  if (u.protocol !== 'https:' && !(allowHttp && u.protocol === 'http:')) {
+    throw ApiError.badRequest(allowHttp ? 'Use an HTTP or HTTPS address.' : 'Only https addresses are allowed.');
+  }
   if (u.username || u.password) throw ApiError.badRequest('Addresses must not contain a username or password.');
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localdomain')) {
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host === 'localhost' || /\.(?:localhost|local|internal|localdomain|home\.arpa|onion)$/.test(host)) {
     throw ApiError.badRequest('That host is not allowed.');
   }
   if (isIP(host) && !isPublicIp(host)) throw ApiError.badRequest('Addresses must be public, not private or IP-local.');

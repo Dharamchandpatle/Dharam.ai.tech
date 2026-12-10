@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminJobCreateSchema, EXPERIENCE_LEVELS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, type AdminJobStatusInput, type JobStatus } from '@jobsetu/shared';
+import { adminJobCreateSchema, EXPERIENCE_LEVELS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, type AdminJobCreateOutput, type AdminJobStatusInput, type JobStatus } from '@jobsetu/shared';
 import { ExternalLinkIcon, SparklesIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { humanize, MutationFeedback } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { AiJobImportPanel } from '@/components/admin/ai-job-import-panel';
+import type { imageJobProposal } from '@/components/admin/image-import-fields';
 import { ImportRecordSheet, type ImportRecord } from '@/components/admin/import-record-sheet';
 import { JobCatalogPicker, type JobCatalog, type JobCatalogChoice } from '@/components/admin/job-catalog-picker';
 import { JobDetailFields, jobDetailFields } from '@/components/admin/job-detail-fields';
@@ -21,17 +22,27 @@ import type { AiJobResult } from '@/services/admin-ai.service';
 import { workspaceService as api } from '@/services/admin-workspace.service';
 
 type Timing = 'draft' | 'now' | 'schedule';
-interface SavedJob { id: string; slug: string; title?: string; status: JobStatus; publishAt?: string | null }
+export interface SavedJob { id: string; slug: string; title?: string; status: JobStatus; publishAt?: string | null }
+interface ImageJobReview {
+  proposal: ReturnType<typeof imageJobProposal>;
+  recruitment?: boolean;
+  saved?: SavedJob;
+  onSaved: (job: SavedJob) => void;
+  onEdit?: (field: JobField, value: JobFields[JobField]) => void;
+  saveDraft?: (payload: AdminJobCreateOutput) => Promise<SavedJob>;
+  publication?: boolean;
+  missingRecords?: ImportRecord[];
+}
 interface Conflict { field: JobField; current: JobFields[JobField]; proposed: JobFields[JobField]; note: FieldState }
 const noteLabels: Record<FieldState, string> = {
-  extracted: 'Extracted', inferred: 'Inferred or suggested', review: 'Review this value', missing: 'Missing from the extraction', manual: 'Manually edited',
+  extracted: 'Source-supported', inferred: 'Suggested · requires review', review: 'Requires review', missing: 'Missing required information', manual: 'Manually edited',
 };
 const catalogFields = { companies: 'companyId', categories: 'categoryId', locations: 'locationIds', skills: 'skillIds' } as const;
 const catalogGrants = { companies: 'company:read', categories: 'category:read', locations: 'location:read', skills: 'skill:read' };
 const sameValue = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const populated = (value: JobFields[JobField]) => Array.isArray(value) ? value.length > 0 : typeof value === 'boolean' ? value : Boolean(value.trim());
 
-function buildPayload(data: FormData, timing: Timing, schedule: string) {
+function jobPayload(data: FormData, timing: Timing, schedule: string) {
   const value = (name: string) => String(data.get(name) ?? '').trim();
   const publishNow = timing === 'now';
   const publishAt = timing === 'schedule' && schedule ? schedule + ':00+05:30' : null;
@@ -45,13 +56,17 @@ function buildPayload(data: FormData, timing: Timing, schedule: string) {
   if (timing === 'schedule' && (!publishAt || !Number.isFinite(Date.parse(publishAt)) || Date.parse(publishAt) <= Date.now())) {
     throw new Error('Choose a future publishing time.');
   }
-  const payload = adminJobCreateSchema.safeParse({
+  return {
     title: value('title'), companyId: value('companyId'), description: value('description'),
     jobType: value('jobType'), sector: value('sector') || undefined, experienceLevel: value('experienceLevel'), workMode: value('workMode'),
     categoryId: value('categoryId') || null, locationIds: data.getAll('locationIds').map(String), skillIds: data.getAll('skillIds').map(String),
     applyUrl, applyEmail, lastDateToApply: deadline ? deadline + 'T' + deadlineClock + '+05:30' : null,
     publishAt, publishNow, ...jobDetailFields(data),
-  });
+  };
+}
+
+function buildPayload(data: FormData, timing: Timing, schedule: string) {
+  const payload = adminJobCreateSchema.safeParse(jobPayload(data, timing, schedule));
   if (!payload.success) {
     const issue = payload.error.issues[0];
     const label = jobFieldLabels[issue?.path[0] as JobField];
@@ -60,7 +75,9 @@ function buildPayload(data: FormData, timing: Timing, schedule: string) {
   return payload.data;
 }
 
-export default function CreateJobPage({ smartImport = false }: { smartImport?: boolean }) {
+export const jobImportDraft = (fields: JobFields) => jobPayload(fieldsToFormData(fields), 'draft', '');
+
+export default function CreateJobPage({ smartImport = false, imageReview }: { smartImport?: boolean; imageReview?: ImageJobReview }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { can, jobReviewRequired } = useAdminPerms();
@@ -69,25 +86,25 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
   const companyId = searchParams.get('companyId') ?? '';
   const selectedCompanyId = /^[a-f\d]{24}$/i.test(companyId) ? companyId : '';
   const canPublish = can('job:publish');
-  const initial = useRef({ ...initialJobFields(smartImport), companyId: selectedCompanyId });
+  const initial = useRef(imageReview?.proposal.values ?? { ...initialJobFields(smartImport), companyId: selectedCompanyId });
   const form = useRef<HTMLFormElement>(null);
   const manual = useRef(new Set<JobField>());
   const hintId = useId();
   const [showImporter, setShowImporter] = useState(smartImport);
   const [editor, setEditor] = useState({ revision: 0, values: initial.current });
   const [result, setResult] = useState<AiJobResult | null>(null);
-  const [notes, setNotes] = useState<Partial<Record<JobField, FieldState>>>({});
+  const [notes, setNotes] = useState<Partial<Record<JobField, FieldState>>>(imageReview?.proposal.notes ?? {});
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [record, setRecord] = useState<ImportRecord | null>(null);
   const [added, setAdded] = useState<Partial<Record<JobCatalog, JobCatalogChoice[]>>>({});
   const [preview, setPreview] = useState<{ fields: JobFields; companyName: string; locations: string[]; skills: string[] } | null>(null);
   const [schedule, setSchedule] = useState('');
   const [scheduling, setScheduling] = useState(false);
-  const [saved, setSaved] = useState<SavedJob | null>(null);
+  const [saved, setSaved] = useState<SavedJob | null>(imageReview?.saved ?? null);
   const expiryDays = useWebsitePreferences()?.defaultExpiryDays;
-  const suggestedDate = expiryDays && !smartImport
+  const suggestedDate = expiryDays && !smartImport && !imageReview
     ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + expiryDays * 86_400_000)) : '';
-  const reviewMode = smartImport || showImporter || Boolean(result);
+  const reviewMode = smartImport || showImporter || Boolean(result || imageReview);
 
   const invalidateJobs = () => {
     void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] });
@@ -97,7 +114,7 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
   const save = useMutation({
     mutationFn: async ({ data, timing }: { data: FormData; timing: Timing }) => {
       const payload = buildPayload(data, timing, schedule);
-      const job = await api.write<SavedJob>('/jobs', 'POST', payload);
+      const job = imageReview?.saveDraft ? await imageReview.saveDraft(payload) : await api.write<SavedJob>('/jobs', 'POST', payload);
       return { ...job, title: payload.title, publishAt: payload.publishAt };
     },
     onSuccess: (job) => {
@@ -105,16 +122,18 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
       toast(job.status === 'published' ? 'Job published.' : job.publishAt ? 'Job scheduled.' : 'Draft saved.');
       if (reviewMode) setSaved(job);
       else navigate(job.publishAt ? '/admin/jobs?queue=scheduled' : '/admin/jobs?status=' + job.status);
+      imageReview?.onSaved(job);
     },
   });
   const transition = useMutation({
     mutationFn: (input: AdminJobStatusInput) => api.write<SavedJob>('/jobs/' + saved?.id + '/status', 'POST', input),
-    onSuccess: (job) => { setSaved(job); invalidateJobs(); },
+    onSuccess: (job) => { setSaved(job); imageReview?.onSaved(job); invalidateJobs(); },
   });
 
-  function markManual(field: JobField) {
+  function markManual(field: JobField, value = snapshot()[field]) {
     manual.current.add(field);
-    if (result || smartImport) setNotes((current) => ({ ...current, [field]: 'manual' }));
+    if (result || smartImport || imageReview) setNotes((current) => ({ ...current, [field]: 'manual' }));
+    imageReview?.onEdit?.(field, value);
   }
 
   useEffect(() => {
@@ -196,7 +215,7 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
     if (Array.isArray(current)) Object.assign(values, { [field]: [...new Set([...current, row.id])] });
     else Object.assign(values, { [field]: row.id });
     setAdded((prior) => ({ ...prior, [entity]: [...(prior[entity] ?? []).filter((entry) => entry.id !== row.id), row] }));
-    markManual(field);
+    markManual(field, values[field]);
     replaceFields(values);
   }
 
@@ -204,7 +223,7 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
     const matches = result?.matches;
     const suggestions = entity === 'companies' ? matches?.company.candidates : entity === 'categories' ? matches?.category.candidates
       : entity === 'skills' ? matches?.skills.flatMap((entry) => entry.candidates) : matches?.locations.flatMap((entry) => entry.candidates);
-    return [...(suggestions ?? []), ...(added[entity] ?? [])];
+    return [...(suggestions ?? []), ...(imageReview?.proposal.suggestions[entity] ?? []), ...(added[entity] ?? [])];
   }
 
   function showPreview() {
@@ -229,23 +248,25 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
     } else transition.mutate({ action });
   }
 
-  const canOfferPublication = canPublish && !jobReviewRequired;
+  const canOfferPublication = canPublish && !jobReviewRequired && !imageReview;
+  const requiresReview = jobReviewRequired || Boolean(imageReview);
   const savedAction = (action: AdminJobStatusInput['action']) => saved
+    && imageReview?.publication !== false
     && JOB_TRANSITIONS[action].from.includes(saved.status) && can(JOB_TRANSITIONS[action].permission)
-    && (!jobReviewRequired || !['publish', 'schedule'].includes(action) || saved.status === 'approved');
+    && (!requiresReview || !['publish', 'schedule'].includes(action) || saved.status === 'approved');
   const dateValue = editor.values.deadline || (editor.revision === 0 ? suggestedDate : '');
   const scheduleField = <label className="grid max-w-sm gap-1.5 text-sm font-medium">Publishing date and time (IST)
     <Input aria-label="Publishing date and time (IST)" type="datetime-local" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
   </label>;
   return <>
-    <PageHeader title={smartImport ? 'AI Smart Import' : 'Create job'}
+    {!imageReview && <PageHeader title={smartImport ? 'AI Smart Import' : 'Create job'}
       description={smartImport ? 'Turn a hiring post into a job draft for staff review.' : undefined}
       actions={<>
         {!smartImport && can('ai:extract_job') && !saved && <Button variant="outline" onClick={() => setShowImporter((visible) => !visible)} aria-expanded={showImporter}>
           <SparklesIcon /> {showImporter ? 'Hide AI Auto-Fill' : 'AI Auto-Fill'}
         </Button>}
         {can('job:read') && <Button variant="outline" asChild><Link to="/admin/jobs">All jobs</Link></Button>}
-      </>} />
+      </>} />}
     <div className="max-w-5xl min-w-0 space-y-5">
       {showImporter && !saved && <AiJobImportPanel result={result} onExtract={applyExtraction} onPick={chooseRecord} onCreate={setRecord}
         initialCompanyId={selectedCompanyId}
@@ -258,12 +279,12 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
         event.preventDefault();
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         const action = submitter instanceof HTMLButtonElement ? submitter.dataset.timing : null;
-        const timing = action === 'now' || action === 'schedule' ? action : 'draft';
-        if (!save.isPending) save.mutate({ data: new FormData(event.currentTarget), timing });
+        const timing = !imageReview && (action === 'now' || action === 'schedule') ? action : 'draft';
+        if (!save.isPending && imageReview?.publication !== false) save.mutate({ data: new FormData(event.currentTarget), timing });
       }}>
         <Card className="space-y-4 p-4 sm:p-6">
           {reviewMode && <>
-            <h2 className="font-semibold">Step 3 · Review and edit the job</h2>
+            <h2 className="font-semibold">{imageReview ? 'Review and edit the job' : 'Step 3 · Review and edit the job'}</h2>
             {Object.keys(notes).length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Field highlight legend">
               {Object.entries(noteLabels).map(([state, label]) => <span key={state} className="ai-review-legend" data-ai-state={state}>{label}</span>)}
             </div>}
@@ -292,6 +313,10 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
                   name={catalogFields[entity]} multiple={entity !== 'categories'} initial={editor.values[catalogFields[entity]]}
                   lookup={can(catalogGrants[entity])} suggestions={choices(entity)} />)}
             </div>
+            {!!imageReview?.missingRecords?.length && <div className="flex flex-wrap gap-2">
+              {imageReview.missingRecords.map((entry) => <Button key={entry.entity + entry.name} type="button" size="sm" variant="outline"
+                onClick={() => setRecord(entry)}>Add {entry.name}</Button>)}
+            </div>}
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-medium">Application URL<Input name="applyUrl" type="url" placeholder="https://…" defaultValue={editor.values.applyUrl} /></label>
               <label className="grid gap-1.5 text-sm font-medium">Application email<Input name="applyEmail" type="email" defaultValue={editor.values.applyEmail} /></label>
@@ -300,17 +325,18 @@ export default function CreateJobPage({ smartImport = false }: { smartImport?: b
                 <Input name="deadlineTime" type="time" step="0.001" defaultValue={editor.values.deadlineTime} />
               </label>
             </div>
-            <JobDetailFields detail={jobDetailFields(fieldsToFormData(editor.values))} onMediaChange={() => markManual('socialImage')} />
+            <JobDetailFields detail={jobDetailFields(fieldsToFormData(editor.values))} recruitment={imageReview?.recruitment}
+              onMediaChange={(value) => markManual('socialImage', value ?? '')} />
           </fieldset>
         </Card>
         <Card className="space-y-4 p-4 sm:p-6">
-          <h2 className="font-semibold">{reviewMode ? 'Step 4 · Preview and publish' : 'Save and publish'}</h2>
-          {jobReviewRequired && <p className="text-sm text-muted-foreground">Save a draft and submit it for review before publishing or scheduling.</p>}
+          <h2 className="font-semibold">{imageReview?.publication === false ? 'Preview' : imageReview ? 'Preview and save a draft' : reviewMode ? 'Step 4 · Preview and publish' : 'Save and publish'}</h2>
+          {requiresReview && <p className="text-sm text-muted-foreground">Save a draft and submit it for review before publishing or scheduling.</p>}
           <MutationFeedback error={save.error} />
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={showPreview} disabled={save.isPending}>Preview job</Button>
-            <Button type="submit" loading={save.isPending && save.variables?.timing === 'draft'}
-              variant={canOfferPublication ? 'outline' : 'default'} disabled={save.isPending}>Save as draft</Button>
+            {imageReview?.publication !== false && <Button type="submit" loading={save.isPending && save.variables?.timing === 'draft'}
+              variant={canOfferPublication ? 'outline' : 'default'} disabled={save.isPending}>Save as draft</Button>}
             {canOfferPublication && <>
               <Button type="submit" loading={save.isPending && save.variables?.timing === 'now'} disabled={save.isPending} data-timing="now">Publish now</Button>
               <Button type="button" variant="outline" disabled={save.isPending} onClick={() => setScheduling((value) => !value)} aria-expanded={scheduling}>Schedule publication</Button>

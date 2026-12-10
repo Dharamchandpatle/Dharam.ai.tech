@@ -10,12 +10,14 @@ import { ApiError } from '../utils/api-error';
 import { sendSuccess } from '../utils/api-response';
 import { validate } from '../middleware/validate';
 import { limitRequestStructure } from '../middleware/request-structure';
+import { adminUniversalImportRouter } from './admin-universal-import.routes';
 
 export const adminAiRouter = Router();
 adminAiRouter.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+adminAiRouter.use('/imports', adminUniversalImportRouter);
 
 adminAiRouter.get('/status', requirePermission('ai:read'), (_req, res) => {
   sendSuccess(res, aiService.status());

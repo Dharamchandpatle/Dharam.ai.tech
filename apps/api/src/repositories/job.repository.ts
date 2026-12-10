@@ -1,7 +1,7 @@
-import type { FilterQuery, SortOrder, Types } from 'mongoose';
+import type { QueryFilter, SortOrder, Types } from 'mongoose';
 import { Job, type IJob } from '../models';
 
-export type JobFilter = FilterQuery<IJob>;
+export type JobFilter = QueryFilter<IJob>;
 export type JobSortSpec = Record<string, SortOrder | { $meta: 'textScore' }>;
 
 /** Listings a candidate can open by link: published, plus expired and closed ones, which stay visible with a status. */

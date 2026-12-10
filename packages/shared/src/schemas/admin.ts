@@ -43,6 +43,15 @@ export const adminJobDetailsSchema = z.object({
     socialImage: mediaLinkSchema.nullable().optional(),
   }).nullable().optional(),
   officialSourceUrl: jobWebLink.nullable().optional(),
+  government: z.object({
+    department: z.string().trim().max(200).nullable(),
+    advertisementNumber: z.string().trim().max(100).nullable(),
+    totalVacancies: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
+    applicationFee: z.string().trim().max(300).nullable(),
+    ageLimit: z.string().trim().max(200).nullable(),
+    selectionProcess: optionalLines(200),
+    officialNotificationUrl: jobWebLink.nullable(),
+  }).nullable().optional(),
 });
 export type AdminJobDetailsInput = z.input<typeof adminJobDetailsSchema>;
 

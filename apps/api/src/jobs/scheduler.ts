@@ -10,6 +10,8 @@ import { runAutomationPass } from '../services/import/automation.service';
 import { processQueue } from '../services/notifications/delivery.service';
 import { campaignService } from '../services/notifications/campaigns.service';
 import { newsletterService } from '../services/notifications/newsletter.service';
+import { drainUniversalImports } from '../services/ai/universal-import.service';
+import { sweepGeminiPdfFiles } from '../services/ai/gemini-pdf-files';
 
 const timers: NodeJS.Timeout[] = [];
 const active = new Set<Promise<unknown>>();
@@ -97,6 +99,9 @@ export function startScheduler(): void {
   every('Notification delivery', 2, runDelivery);
   every('Announcements and follow-ups', 5, runCampaigns);
   every('Job imports', 5, runImports);
+  if (env.AI_UNIVERSAL_IMPORT_ENABLED) every('Universal AI imports', 1, drainUniversalImports);
+  const geminiKey = env.GEMINI_API_KEY;
+  if (geminiKey) every('Gemini PDF cleanup', 1, () => sweepGeminiPdfFiles(geminiKey));
   every('Publishing and maintenance', 10, runAutomation);
   every('Weekly jobs digest', 10, () => newsletterService.queueWeekly());
 }

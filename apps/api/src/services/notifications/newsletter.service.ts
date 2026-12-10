@@ -9,7 +9,7 @@ import { renderNotificationEmail } from './render';
 import { unsubscribeToken } from './tokens';
 
 const day = 86_400_000;
-export const newsletterSubscriberFilter = { status: 'active', emailVerifiedAt: { $type: 'date' as const }, 'notificationSettings.categories.newsletter': true };
+export const newsletterSubscriberFilter = { status: 'active', emailVerifiedAt: { $type: 'date' }, 'notificationSettings.categories.newsletter': true } as const;
 
 export const newsletterService = {
   async preference(id: string) {
@@ -19,7 +19,7 @@ export const newsletterService = {
   },
 
   async update(id: string, subscribed: boolean) {
-    const allowed = subscribed ? { emailVerifiedAt: { $type: 'date' } } : {};
+    const allowed = subscribed ? { emailVerifiedAt: { $type: 'date' as const } } : {};
     const result = await User.updateOne({ _id: id, ...allowed }, { $set: { 'notificationSettings.categories.newsletter': subscribed } });
     if (!result.matchedCount) throw ApiError.conflict('Verify your account email before subscribing.');
     return this.preference(id);

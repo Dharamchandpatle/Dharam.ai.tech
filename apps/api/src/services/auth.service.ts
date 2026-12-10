@@ -247,7 +247,7 @@ export const authService = {
   async registerEmployer(input: z.output<typeof employerRegisterSchema>, ctx: RequestContext) {
     if (!env.ALLOW_EMPLOYER_REGISTRATION) throw ApiError.forbidden('Employer registration is paused.');
     await assertEmailFree('Employer', input.email);
-    const employer = await MODELS.Employer.create({
+    const employer = await Employer.create({
       name: input.name,
       email: input.email,
       passwordHash: await hashPassword(input.password),
@@ -342,7 +342,7 @@ export const authService = {
       } else {
         if (!env.ALLOW_USER_REGISTRATION) throw ApiError.forbidden('Job seeker registration is paused.');
         const name = profile.name && profile.name.trim().length >= 2 ? profile.name.trim().slice(0, 80) : 'DharamAiTech member';
-        user = await MODELS.User.create({ name, email, googleId: profile.sub, emailVerifiedAt: new Date(), status: 'active' });
+        user = await User.create({ name, email, googleId: profile.sub, emailVerifiedAt: new Date(), status: 'active' });
         event = 'register';
       }
     }

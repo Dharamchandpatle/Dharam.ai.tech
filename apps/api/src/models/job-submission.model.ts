@@ -99,7 +99,11 @@ jobSubmissionSchema.index({ status: 1, createdAt: -1 });
 jobSubmissionSchema.index({ 'submittedBy.kind': 1, 'submittedBy.id': 1, createdAt: -1 });
 jobSubmissionSchema.index({ 'contact.email': 1, createdAt: -1 });
 
-export type IJobSubmission = InferSchemaType<typeof jobSubmissionSchema> & SoftDeleteFields;
+type JobSubmissionFields = InferSchemaType<typeof jobSubmissionSchema>;
+// Older records can still have the pre-migration review status.
+export type IJobSubmission = Omit<JobSubmissionFields, 'status'> & {
+  status: JobSubmissionFields['status'] | 'pending';
+} & SoftDeleteFields;
 export type JobSubmissionDocument = HydratedDocument<IJobSubmission, SoftDeleteMethods>;
 export const JobSubmission = model<IJobSubmission, Model<IJobSubmission, object, SoftDeleteMethods>>(
   'JobSubmission',

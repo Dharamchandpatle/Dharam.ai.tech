@@ -101,6 +101,7 @@ export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS
         {
           $set: { ...repairs, role: role._id, passwordHash: await hashPassword(password.data), failedLoginAttempts: 0, lockedUntil: null, passwordReset: null, emailVerification: null },
           $inc: { credentialVersion: 1 },
+          
         },
       );
       if (!update.matchedCount) return { action: 'conflict', message: 'The staff account changed during recovery. Run the command again.' };

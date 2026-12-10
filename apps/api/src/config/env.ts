@@ -9,6 +9,9 @@ const parent = new URL('../', import.meta.url);
 const apiRoot = existsSync(new URL('package.json', parent)) ? parent : new URL('../', parent);
 if (process.env.NODE_ENV !== 'production' && (process.env.NODE_ENV !== 'test' || process.env.RUN_AI_LIVE_TEST === '1')) {
   loadDotenv({ path: fileURLToPath(new URL('.env', apiRoot)), quiet: true });
+} else if (process.env.NODE_ENV === 'test' && process.env.RUN_AI_IMPORT_EVAL_LIVE === '1' && !process.env.GEMINI_API_KEY) {
+  const { parsed } = loadDotenv({ path: fileURLToPath(new URL('.env', apiRoot)), processEnv: {}, quiet: true });
+  if (parsed?.GEMINI_API_KEY) process.env.GEMINI_API_KEY = parsed.GEMINI_API_KEY;
 }
 
 const bool = (fallback: boolean) =>
@@ -118,6 +121,19 @@ const schema = z
     AI_COMPANY_IMPORT_ENABLED: bool(false),
     AI_SEO_GENERATION_ENABLED: bool(false),
     AI_BULK_IMPORT_ENABLED: bool(false),
+    AI_UNIVERSAL_IMPORT_ENABLED: bool(false),
+    AI_IMPORT_FAST_MODEL: aiModel.default('gemini-3.5-flash-lite'),
+    AI_IMPORT_SMART_MODEL: z.union([aiModel, z.literal('')]).default('gemini-3.6-flash'),
+    AI_IMPORT_CACHE_HOURS: z.coerce.number().int().min(0).max(168).default(24),
+    AI_IMPORT_MAX_FILE_BYTES: z.coerce.number().int().min(1024).max(5_000_000).default(5_000_000),
+    AI_IMPORT_MAX_PDF_BYTES: z.coerce.number().int().min(1024).max(12_000_000).default(12_000_000),
+    AI_IMPORT_MAX_PDF_PAGES: z.coerce.number().int().min(1).max(80).default(60),
+    AI_IMPORT_PDF_INLINE_BYTES: z.coerce.number().int().min(1024).max(8_000_000).default(4_000_000),
+    AI_IMPORT_URL_CONTEXT_ORIGINS: csv.pipe(z.array(origin.refine((value) => value.startsWith('https://'), 'Use a trusted HTTPS origin')).max(20)),
+    AI_IMPORT_URL_BLOCKED_DOMAINS: csv.pipe(z.array(z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i)).max(100))
+      .transform((domains) => domains.map((domain) => domain.toLowerCase())),
+    AI_IMPORT_SESSION_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+    AI_IMPORT_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).max(60).default(6),
     AI_AUTO_PUBLISH: bool(false),
     RESEND_API_KEY: z.string().optional(),
     MAIL_FROM: z.string().default('DharamAiTech <no-reply@jobsetu.local>')

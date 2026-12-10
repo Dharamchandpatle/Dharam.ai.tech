@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { hasBoundedStructure } from '../../utils/bounded-structure';
-import { invalidOutput, type AiProvider } from './provider';
+import { invalidOutput, retryAfterMs, type AiProvider } from './provider';
 
 async function boundedJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
@@ -36,7 +36,7 @@ async function post<T>(url: string, body: object, headers: Record<string, string
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw { status: response.status };
+    throw { status: response.status, retryAfterMs: retryAfterMs(response.headers) };
   }
   const parsed = schema.safeParse(await boundedJson(response));
   if (!parsed.success) throw invalidOutput();

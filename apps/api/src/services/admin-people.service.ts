@@ -1,4 +1,4 @@
-import type { AdminAuditQuery, AdminEmployerListQuery, AdminEmployerStatusInput, AdminStaffRoleInput, AdminStatusChangeInput, AdminUserListQuery, AdminUserProfile, StaffInviteInput } from '@jobsetu/shared';
+import type { AccountStatus, AdminAuditQuery, AdminEmployerListQuery, AdminEmployerStatusInput, AdminStaffRoleInput, AdminStatusChangeInput, AdminUserListQuery, AdminUserProfile, StaffInviteInput } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { AccountActivity, Admin, AuditLog, Employer, JobAlert, Permission, Role, SavedJob, Session, User } from '../models';
 import { ApiError } from '../utils/api-error';
@@ -50,8 +50,8 @@ function checkStaffAuthority(role: StaffRole, actor: StaffActor) {
   }
 }
 
-async function updateMembership(target: { _id: Types.ObjectId; role: Types.ObjectId; status: string }, role: StaffRole,
-  change: { role?: Types.ObjectId; status?: string }) {
+async function updateMembership(target: { _id: Types.ObjectId; role: Types.ObjectId; status: AccountStatus }, role: StaffRole,
+  change: { role?: Types.ObjectId; status?: AccountStatus }) {
   const filter = { _id: target._id, role: target.role, status: target.status };
   const update = { $set: change, $inc: { credentialVersion: 1 } };
   if (role.slug !== SUPER_ADMIN || target.status !== 'active') {
@@ -269,7 +269,7 @@ export const adminPeopleService = {
    */
   async setStaffRole(targetId: string, input: AdminStaffRoleInput, actor: StaffActor, context?: RequestContextLite) {
     if (targetId === actor.id) throw ApiError.conflict('You cannot change your own role.');
-    const target = await Admin.findById(targetId).select('_id role status').lean<{ _id: Types.ObjectId; role: Types.ObjectId; status: string }>();
+    const target = await Admin.findById(targetId).select('_id role status').lean<{ _id: Types.ObjectId; role: Types.ObjectId; status: AccountStatus }>();
     if (!target) throw ApiError.notFound('Staff account');
     const [current, next] = await Promise.all([
       Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>(),

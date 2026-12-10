@@ -64,6 +64,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     link('Industries', '/admin/taxonomy/reference/industries', 'company:read'),
   ] },
   { label: 'Content management', icon: NewspaperIcon, links: [
+    link('AI Universal Importer', '/admin/content/ai-importer', 'ai:universal_import'),
     link('CMS overview', '/admin/content', 'article:read'), link('Homepage builder', '/admin/content/edit/home', 'setting:read'),
     link('FAQ management', '/admin/content/edit/faq', 'setting:read'), link('Footer', '/admin/content/edit/footer', 'setting:read'),
     link('Website Branding', '/admin/content/edit/branding', 'setting:read'),

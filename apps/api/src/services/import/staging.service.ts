@@ -1,3 +1,4 @@
+import type { StagedStatus } from '@jobsetu/shared';
 import type { ClientSession, Types } from 'mongoose';
 import { startOfTodayIST } from '../../repositories/job.repository';
 import { buildSearchText } from '../job-search-text';
@@ -33,7 +34,7 @@ interface StagedRow {
   fields: Candidate;
   issues: { severity: 'error' | 'warning' }[];
   duplicateOf: { job: Types.ObjectId; reason: string }[];
-  status: string;
+  status: StagedStatus;
   sourceUrl: string | null;
   lastSeenAt: Date;
   createdAt: Date;
@@ -185,7 +186,7 @@ export const stagingService = {
   },
 
   async reject(stagedId: string, reason: string, actor: StaffActor, context?: Record<string, unknown>) {
-    const s = await StagedJob.findById(stagedId).select('status sourceIdentifier').lean<{ status: string; sourceIdentifier: string } | null>();
+    const s = await StagedJob.findById(stagedId).select('status sourceIdentifier').lean<{ status: StagedStatus; sourceIdentifier: string } | null>();
     if (!s) throw ApiError.notFound('Staged listing');
     if (['approved', 'published'].includes(s.status)) throw ApiError.conflict('An approved listing cannot be rejected here. Close the live job instead.');
     const changed = await StagedJob.updateOne({ _id: stagedId, status: s.status },  { $set: { status: 'rejected', reviewedBy: actor.id, reviewedAt: new Date(), reviewNote: reason } });

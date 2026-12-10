@@ -1,9 +1,9 @@
 import type { JobListQuery } from '@jobsetu/shared';
-import type { FilterQuery, Types } from 'mongoose';
+import type { QueryFilter, Types } from 'mongoose';
 import type { IJob } from '../models';
 import { publicJobFilter, startOfTodayIST } from '../repositories/job.repository';
 
-export type JobFilter = FilterQuery<IJob>;
+export type JobFilter = QueryFilter<IJob>;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const POSTED_WITHIN_DAYS = { '1d': 1, '3d': 3, '7d': 7, '30d': 30 } as const;

@@ -8,6 +8,7 @@ import { humanize, MutationFeedback, QueryContent } from '@/components/admin/adm
 import { BannerFields, BrandingFields, FooterFields, HomeFields, NavigationFields, PreferencesFields, SocialMediaFields, StaticFields, newHomeSection } from '@/components/admin/cms-fields';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { SocialSettingsNotice } from '@/components/admin/social-settings-notice';
+import { importPath } from '@/components/admin/universal-import-config';
 import { CmsRichText } from '@/components/common/cms-content';
 import { EmptyState } from '@/components/common/states';
 import { CmsBannerSlot } from '@/components/layout/cms-banner';
@@ -39,6 +40,7 @@ export function CmsOverviewPage() {
   return <>
     <PageHeader title="Content management" description="Review publication status, recent edits and content performance." actions={<>
       {can('article:create') && <Button asChild><Link to="/admin/articles/new">Create article</Link></Button>}
+      {can('ai:universal_import') && <Button variant="outline" asChild><Link to={importPath}>AI Universal Importer</Link></Button>}
       <Button variant="outline" asChild><Link to="/admin/articles">Manage articles</Link></Button>
     </>} />
     {roleSlug === 'super_admin' && <SocialSettingsNotice />}

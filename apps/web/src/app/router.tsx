@@ -62,6 +62,7 @@ const AdminRedirectsPage = lazy(() => import('@/pages/admin/seo-page').then((m) 
 const AdminCreateJobPage = lazy(() => import('@/pages/admin/create-job-page'));
 const AdminCatalogPage = lazy(() => import('@/pages/admin/catalog-page'));
 const AdminImportsPage = lazy(() => import('@/pages/admin/imports-page'));
+const AdminUniversalImportsPage = lazy(() => import('@/pages/admin/universal-imports-page'));
 const companiesAdmin = () => import('@/pages/admin/companies-page');
 const AdminCompaniesPage = page(companiesAdmin, 'CompaniesPage');
 const AdminCompanyEditor = lazy(() => companiesAdmin().then((module) => ({ default: module.CompanyEditorPage })));
@@ -258,6 +259,9 @@ export const router = createBrowserRouter([
       { path: 'analytics/website', element: <StaffPermission permission="analytics:read"><AdminWebsiteAnalytics /></StaffPermission> },
       { path: 'jobs', element: <StaffPermission permission="job:read"><AdminJobsPage /></StaffPermission> },
       { path: 'jobs/new', element: <StaffPermission permission="job:create"><AdminCreateJobPage /></StaffPermission> },
+      { path: 'ai-imports', element: <StaffPermission permission="ai:universal_import"><AdminUniversalImportsPage /></StaffPermission> },
+      { path: 'content/ai-importer', element: <StaffPermission permission="ai:universal_import"><AdminUniversalImportsPage /></StaffPermission> },
+      { path: 'content/ai-importer/:module', element: <StaffPermission permission="ai:universal_import"><AdminUniversalImportsPage /></StaffPermission> },
       { path: 'jobs/ai-import', element: <StaffPermission permission="ai:extract_job"><StaffPermission permission="job:create"><AdminCreateJobPage smartImport /></StaffPermission></StaffPermission> },
       { path: 'review', element: <AdminReviewPage /> },
       { path: 'companies', element: <StaffPermission permission="company:read"><AdminCompaniesPage /></StaffPermission> },

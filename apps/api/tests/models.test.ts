@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { Types } from 'mongoose';
 import { AuditLog, Company, Job, SystemSetting, User } from '../src/models';
 import { hashPassword, verifyPassword } from '../src/utils/password';
 
-const baseJob = (companyId: unknown, overrides: Record<string, unknown> = {}) => ({
+const baseJob = (companyId: Types.ObjectId, overrides: Record<string, unknown> = {}) => ({
   title: 'Test Engineer',
   slug: `test-engineer-${Math.random().toString(36).slice(2, 8)}`,
   company: companyId,
@@ -15,7 +16,7 @@ const baseJob = (companyId: unknown, overrides: Record<string, unknown> = {}) =>
   applyMethod: 'external',
   applyUrl: 'https://example.com/apply',
   ...overrides,
-});
+} as const);
 
 describe('soft delete', () => {
   it('hides soft-deleted docs from queries and frees the unique slug', async () => {

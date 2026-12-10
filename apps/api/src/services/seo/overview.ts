@@ -11,7 +11,7 @@ const LIST_LIMIT = 20;
  * appear more than once, which search engines treat as duplicates. Only the effective title counts (SEO title if set).
  */
 async function articleMetadataCheck(now: Date) {
-  const published = { status: 'published', publishedAt: { $lte: now } };
+  const published = { status: 'published' as const, publishedAt: { $lte: now } };
   const [missingCount, missingSample, duplicateGroups] = await Promise.all([
     Article.countDocuments({ ...published, 'seo.metaDescription': null, excerpt: null }),
     Article.find({ ...published, 'seo.metaDescription': null, excerpt: null })

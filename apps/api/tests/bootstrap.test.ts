@@ -55,7 +55,7 @@ describe('production bootstrap', () => {
   });
 
   it('reports a clear reason when no credentials are supplied on an empty system', async () => {
-    const role = await Role.findOne({ slug: 'super_admin' }).lean<{ _id: unknown }>();
+    const role = await Role.findOne({ slug: 'super_admin' }).lean();
     await Admin.updateMany({ role: role!._id }, { $set: { status: 'suspended' } });
     // Suspended super admins still count as existing, so the conflict path applies rather than creating a new one.
     const res = await ensureSuperAdmin({}, {});
@@ -112,7 +112,7 @@ describe('initial super admin configuration', () => {
   });
 
   it('rotation signs out existing sessions and clears any lockout', async () => {
-    const admin = await Admin.findOne({ email: SA.SEED_ADMIN_EMAIL.toLowerCase() }).select('+lockedUntil').lean<{ _id: unknown }>();
+    const admin = await Admin.findOne({ email: SA.SEED_ADMIN_EMAIL.toLowerCase() }).select('+lockedUntil').lean();
     await Admin.updateOne({ _id: admin!._id }, { $set: { lockedUntil: new Date(Date.now() + 60_000), failedLoginAttempts: 5 } });
     await Session.create({
       account: admin!._id,

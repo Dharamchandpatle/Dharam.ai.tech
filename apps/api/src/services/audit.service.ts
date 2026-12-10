@@ -49,7 +49,7 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
       const staff = await Admin.findById(entry.actor.id).select('role').populate<{ role: { slug: string } }>('role', 'slug').lean();
       role = staff?.role?.slug ?? null;
     }
-    await AuditLog.create({
+    await new AuditLog({
       actor: { ...entry.actor, role },
       action: entry.action,
       resource: entry.resource,
@@ -60,7 +60,7 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
       ip: entry.context?.ip ?? null,
       userAgent: entry.context?.userAgent?.slice(0, 500) ?? null,
       requestId: entry.context?.requestId ?? null,
-    });
+    }).save();
   } catch (err) {
     logger.error({ err, action: entry.action }, 'Failed to write audit log');
   }
