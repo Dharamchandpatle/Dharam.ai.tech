@@ -35,6 +35,8 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | GET | `/api/v1/admin/ai/imports/usage` | `ai:universal_import`, `ai:read` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/ai/jobs/extract` | `ai:extract_job` | `jobExtractionRequestSchema` | Controller or none |
 | GET | `/api/v1/admin/ai/jobs/options` | `ai:extract_job` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/ai/jobs/seo` | `ai:generate_seo` | `seoDraft` | Controller or none |
+| GET | `/api/v1/admin/ai/jobs/seo/options` | `ai:generate_seo` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/ai/status` | `ai:read` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/analytics/export.csv` | `analytics:export` | Controller or none | `adminAnalyticsQuerySchema` |
 | GET | `/api/v1/admin/analytics/overview` | `analytics:read` | Controller or none | `adminAnalyticsQuerySchema` |
@@ -82,6 +84,7 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | POST | `/api/v1/admin/import/links/check` | `import:update` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/import/runs` | `import:read` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/import/runs/:id/errors.csv` | `import:read` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/import/runs/:id/retry` | `import:import` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/import/sources` | `import:read` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/import/sources` | `import:update` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/import/sources/:id` | `import:read` | Controller or none | Controller or none |
@@ -146,6 +149,7 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | GET | `/api/v1/admin/seo/redirects` | `setting:read` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/seo/redirects` | `setting:configure` | Controller or none | Controller or none |
 | DELETE | `/api/v1/admin/seo/redirects/:id` | `setting:configure` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/seo/sitemaps/refresh` | `setting:configure` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/settings` | `setting:read` | Controller or none | Controller or none |
 | PATCH | `/api/v1/admin/settings/:key` | `setting:configure` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/skills` | `skill:read` | Controller or none | Controller or none |

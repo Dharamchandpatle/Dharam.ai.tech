@@ -236,6 +236,80 @@
           ]
         },
         {
+          "name": "POST /api/v1/admin/ai/jobs/seo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/ai/jobs/seo",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:generate_seo\nBody schema: seoDraft\nQuery schema: none\nThis request can invoke the configured provider. Use the isolated mocked importer API for repeat runs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/admin/ai/jobs/seo/options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/ai/jobs/seo/options",
+            "description": "Source: apps/api/src/routes/admin-ai.routes.ts\nPermissions: ai:generate_seo\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET /api/v1/admin/ai/status",
           "request": {
             "method": "GET",
@@ -2323,6 +2397,36 @@
           ]
         },
         {
+          "name": "POST /api/v1/admin/import/runs/:id/retry",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/import/runs/{{lastId}}/retry",
+            "description": "Source: apps/api/src/routes/admin-import.routes.ts\nPermissions: import:import\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET /api/v1/admin/import/sources",
           "request": {
             "method": "GET",
@@ -4300,6 +4404,36 @@
               }
             }
           ]
+        },
+        {
+          "name": "POST /api/v1/admin/seo/sitemaps/refresh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/seo/sitemaps/refresh",
+            "description": "Source: apps/api/src/routes/seo.routes.ts\nPermissions: setting:configure\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -4867,7 +5001,37 @@
             "method": "POST",
             "header": [],
             "url": "{{baseUrl}}/api/v1/admin/submissions/{{lastId}}/decision",
-            "description": "Source: apps/api/src/routes/admin.routes.ts\nPermissions: submission:approve\nBody schema: none\nQuery schema: none"
+            "description": "Source: apps/api/src/routes/admin.routes.ts\nPermissions: submission:read, submission:approve\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Authorized admin request succeeds\", function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/admin/submissions/:id/publish",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/submissions/{{lastId}}/publish",
+            "description": "Source: apps/api/src/routes/admin.routes.ts\nPermissions: submission:read, job:publish\nBody schema: none\nQuery schema: none"
           },
           "event": [
             {
@@ -6536,6 +6700,35 @@
             "header": [],
             "url": "{{baseUrl}}/api/v1/jobs/{{slug}}/apply",
             "description": "Source: apps/api/src/routes/index.ts\nPermissions: No route-specific permission\nBody schema: none\nQuery schema: none"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"JSON response has a request id\", function () {",
+                  "  if (pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "    const body = pm.response.json(); pm.expect(body).to.have.property(\"requestId\");",
+                  "  }",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.headers.get(\"Content-Type\")?.includes(\"application/json\")) {",
+                  "  const data = pm.response.json().data;",
+                  "  const id = data?.id ?? data?.job?.id ?? data?.article?.id;",
+                  "  if (id) pm.collectionVariables.set(\"lastId\", String(id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/jobs/:slug/apply/redirect",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/jobs/{{slug}}/apply/redirect",
+            "description": "Source: apps/api/src/routes/index.ts\nPermissions: No route-specific permission\nBody schema: none\nQuery schema: jobDetailQuerySchema"
           },
           "event": [
             {

@@ -4,9 +4,12 @@
 
 This section supersedes earlier release-gate claims below for the final audit. It records the current workspace, not a deployed system.
 
-- `npm run verify` was attempted. TypeScript and ESLint passed; Vitest failed before startup because esbuild could not traverse outside the Windows sandbox. API and web test scripts now use `--configLoader runner`. Full suite results will be recorded after completion.
-- Focused final regressions for sitemap refresh/permission, blocked outbound checks, and import retry/privacy passed 108/108 tests across 3 API files on isolated MongoDB 7.0.24. This is not the full suite.
-- No production database, mail recipient, external provider, live Gemini call, or hosted site was used. AI/browser tests use local fixtures. Production worker configuration and public rendering remain deployment checks.
+- `npm run verify` was attempted. TypeScript and ESLint passed, then default Vitest config loading failed before test startup because esbuild could not traverse outside the Windows sandbox. Both workspace test scripts now include `--configLoader runner`. A later full direct API run completed 35 test files with 638 passing and 29 skipped; `jobs.test.ts` failed its MongoDB setup hook under the full run. It passed separately with 26/26 tests. This is not a clean single-run full-suite pass.
+- The web Vitest suite passed 12/12. Focused final SEO/import/link regressions passed 108/108 API tests across 3 files on isolated MongoDB 7.0.24.
+- Playwright fixture run: 30/31 passed. The remaining review test asserted the fuzzy job search returned no jobs at all; it was corrected to assert the exact fixture title. The isolated review workflow rerun passed 2/2. Thus all 31 distinct fixture cases passed across the full run and targeted rerun. Fixtures used in-memory MongoDB and mocked AI.
+- TypeScript and ESLint passed. API and web production builds passed after retrying outside the Windows workspace traversal restriction. Web build emitted the existing large-chunk warning and Rollup warnings for dependency `@__PURE__` comments.
+- Route check passed: 109 routes and 321 internal links (112 distinct web paths). API-doc generation passed with 272 declarations across 225 paths and regenerated OpenAPI/Postman artifacts. `.env.example` and Postman environment contain no populated credentials.
+- No production database, mail recipient, external provider, live Gemini call, or hosted site was used. Production worker configuration, sitemap counts and public rendering remain deployment checks.
 - The tracker has no original report text for E19–E28 and K01–K07. Those IDs cannot be reproduced from repository evidence and are recorded as Not Reproducible (original observation unavailable).
 - Staff 2FA is absent in the implemented authentication flow. The Admin security guide records it as unresolved instead of treating other session controls as a substitute.
 

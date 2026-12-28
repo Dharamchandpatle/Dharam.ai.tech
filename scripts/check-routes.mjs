@@ -123,6 +123,9 @@ const checked = new Set();
 for (const link of links) {
   const path = sample(link.target);
   if (!path.startsWith('/')) continue;
+  // API URLs are served by Express, not the client-side React router. They are verified by API route tests and the
+  // generated OpenAPI/Postman route inventory, so do not report them as missing web pages.
+  if (path.startsWith('/api/')) continue;
   checked.add(path.split('?')[0]);
   if (!resolveRoute(path)) broken.push({ ...link, resolved: path });
 }

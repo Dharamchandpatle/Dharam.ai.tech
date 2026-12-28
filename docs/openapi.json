@@ -2559,6 +2559,228 @@
         ]
       }
     },
+    "/api/v1/admin/ai/jobs/seo": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "POST /api/v1/admin/ai/jobs/seo",
+        "x-source-file": "apps/api/src/routes/admin-ai.routes.ts",
+        "x-required-permissions": [
+          "ai:generate_seo"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "x-zod-schema": "seoDraft",
+                "description": "Validated by seoDraft in the shared or local schema source."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/jobs/seo/options": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "GET /api/v1/admin/ai/jobs/seo/options",
+        "x-source-file": "apps/api/src/routes/admin-ai.routes.ts",
+        "x-required-permissions": [
+          "ai:generate_seo"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/ai/status": {
       "get": {
         "tags": [
@@ -7614,6 +7836,121 @@
         "x-source-file": "apps/api/src/routes/admin-import.routes.ts",
         "x-required-permissions": [
           "import:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/import/runs/{id}/retry": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "POST /api/v1/admin/import/runs/:id/retry",
+        "x-source-file": "apps/api/src/routes/admin-import.routes.ts",
+        "x-required-permissions": [
+          "import:import"
         ],
         "responses": {
           "200": {
@@ -14701,6 +15038,111 @@
         ]
       }
     },
+    "/api/v1/admin/seo/sitemaps/refresh": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "POST /api/v1/admin/seo/sitemaps/refresh",
+        "x-source-file": "apps/api/src/routes/seo.routes.ts",
+        "x-required-permissions": [
+          "setting:configure"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "tags": [
@@ -16692,7 +17134,124 @@
         "summary": "POST /api/v1/admin/submissions/:id/decision",
         "x-source-file": "apps/api/src/routes/admin.routes.ts",
         "x-required-permissions": [
+          "submission:read",
           "submission:approve"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/{id}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "POST /api/v1/admin/submissions/:id/publish",
+        "x-source-file": "apps/api/src/routes/admin.routes.ts",
+        "x-required-permissions": [
+          "submission:read",
+          "job:publish"
         ],
         "responses": {
           "200": {
@@ -21857,6 +22416,112 @@
         "summary": "POST /api/v1/jobs/:slug/apply",
         "x-source-file": "apps/api/src/routes/index.ts",
         "x-required-permissions": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {},
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 200
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "Invalid request"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 400
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Authentication required"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 401
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Permission denied"
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 403
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": false,
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation failed",
+                    "details": [
+                      {
+                        "path": "field",
+                        "message": "Invalid value"
+                      }
+                    ]
+                  },
+                  "requestId": "example-request-id"
+                }
+              }
+            },
+            "x-status": 422
+          }
+        },
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{slug}/apply/redirect": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "GET /api/v1/jobs/:slug/apply/redirect",
+        "x-source-file": "apps/api/src/routes/index.ts",
+        "x-required-permissions": [],
+        "x-query-zod-schema": "jobDetailQuerySchema",
         "responses": {
           "200": {
             "description": "Success",

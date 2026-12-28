@@ -18,12 +18,14 @@ test('reviews a submitted job and publishes it in a separate action', async ({ p
   await review.getByRole('button', { name: 'Approve submission' }).click();
   await expect(review.getByText('Submission is approved.', { exact: true })).toBeVisible();
   const query = '/api/v1/jobs?q=' + encodeURIComponent('Review Fixture Engineer');
-  expect((await (await page.request.get(query)).json()).data).toHaveLength(0);
+  const unpublishedMatches = (await (await page.request.get(query)).json()).data.filter((job: { title: string }) => job.title === 'Review Fixture Engineer');
+  expect(unpublishedMatches).toHaveLength(0);
   await review.getByRole('button', { name: 'Publish approved job' }).click();
   await expect(review.getByText('Submission is published.', { exact: true })).toBeVisible();
   await review.getByText('Review history', { exact: true }).click();
   await expect(review.getByText(/· publish$/i)).toBeVisible();
-  expect((await (await page.request.get(query)).json()).data).toEqual([expect.objectContaining({ title: 'Review Fixture Engineer' })]);
+  const publishedMatches = (await (await page.request.get(query)).json()).data.filter((job: { title: string }) => job.title === 'Review Fixture Engineer');
+  expect(publishedMatches).toEqual([expect.objectContaining({ title: 'Review Fixture Engineer' })]);
 });
 
 test('assigns and resolves a company report in its own queue', async ({ page }) => {
