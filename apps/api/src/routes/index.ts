@@ -101,6 +101,12 @@ apiV1Router.post(
   validate({ params: slugParamsSchema }),
   jobController.apply,
 );
+apiV1Router.get(
+  '/jobs/:slug/apply/redirect',
+  sensitiveRateLimiter,
+  validate({ params: slugParamsSchema, query: jobDetailQuerySchema }),
+  jobController.applyRedirect,
+);
 
 // Catalog
 apiV1Router.use('/articles', publicArticleRouter);

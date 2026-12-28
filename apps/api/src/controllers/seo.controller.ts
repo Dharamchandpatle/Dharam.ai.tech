@@ -10,13 +10,13 @@ import { seoOverview } from '../services/seo/overview';
 import { robotsTxt } from '../services/seo/robots';
 import { redirectManagement, resolveSlug } from '../services/seo/redirects';
 import { recordAudit } from '../services/audit.service';
-import { pageOf, sitemapEntries, sitemapIndexXml, sitemapUrlsetXml } from '../services/seo/sitemap';
+import { clearSitemapCache, pageOf, refreshSitemaps, sitemapEntries, sitemapIndexXml, sitemapUrlsetXml } from '../services/seo/sitemap';
 import { seoSettings } from '../services/seo/settings';
 import { ApiError } from '../utils/api-error';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
 
-/** Search engines may cache these for an hour; a changed page is picked up on the next crawl. */
-const CRAWL_CACHE = 'public, max-age=3600';
+/** Keep crawler caches short so admin refresh and published changes become visible promptly. */
+const CRAWL_CACHE = 'public, max-age=60';
 
 export const seoController = {
   /** Public SEO switches the web app reads to decide robots meta tags. */
@@ -75,6 +75,14 @@ export const seoController = {
     sendSuccess(res, await seoOverview());
   },
 
+  async refreshSitemaps(req: Request, res: Response) {
+    const sitemaps = await refreshSitemaps();
+    const generatedAt = new Date().toISOString();
+    await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.sitemap_refresh', resource: { type: 'Sitemap' }, changes: { after: { generatedAt, totalUrls: sitemaps.reduce((n, row) => n + row.urls, 0) } } });
+    res.setHeader('Cache-Control', 'no-store');
+    sendSuccess(res, { generatedAt, totalUrls: sitemaps.reduce((n, row) => n + row.urls, 0), sitemaps });
+  },
+
   async pages(req: Request, res: Response) {
     const { page, limit } = paginationQuerySchema.parse(req.query);
     const result = await listPageSettings(page, limit);
@@ -94,6 +102,7 @@ export const seoController = {
     const row = await SeoPage.findByIdAndDelete(path).lean();
     if (!row) throw ApiError.notFound('Page settings');
     await recordAudit({ actor: { kind: 'Admin', id: req.auth!.sub }, action: 'seo.page_remove', resource: { type: 'SeoPage' }, changes: { before: { path } } });
+    clearSitemapCache();
     res.status(204).end();
   },
 

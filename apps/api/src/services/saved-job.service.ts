@@ -11,7 +11,7 @@ import type { z } from 'zod';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { Application, Job, JobView, SavedJob, User } from '../models';
-import { jobRepository, publicJobFilter, startOfTodayIST } from '../repositories/job.repository';
+import { jobDeadlinePassed, jobRepository, publicJobFilter, startOfTodayIST } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
 import { buildPagination } from '../utils/pagination';
 import { escapeRegex } from '../utils/strings';
@@ -41,7 +41,7 @@ type LiveJob = (PopulatedJob & { status: string; lastDateToApply?: Date | null }
 /** A personal record shows the full card only while the job is publicly open. */
 export function liveJobOrNull(job: LiveJob): JobListItemDTO | null {
   if (!job || job.status !== 'published') return null;
-  if (job.lastDateToApply && new Date(job.lastDateToApply) < startOfTodayIST()) return null;
+  if (jobDeadlinePassed(job.lastDateToApply, job.deadlineHasTime)) return null;
   return toJobListItem(job);
 }
 
@@ -194,7 +194,7 @@ export const savedJobService = {
   async sendDeadlineReminders(now = new Date()): Promise<number> {
     const from = startOfTodayIST(now);
     const to = new Date(from.getTime() + 3 * DAY_MS);
-    const closing = await Job.find({ status: 'published', lastDateToApply: { $gte: from, $lt: to } })
+    const closing = await Job.find({ ...publicJobFilter(now), lastDateToApply: { $gte: from, $lt: to } })
       .select('_id slug title companyName lastDateToApply')
       .lean();
     if (!closing.length) return 0;

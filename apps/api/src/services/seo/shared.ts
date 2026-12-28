@@ -1,4 +1,4 @@
-import { startOfTodayIST } from '../../repositories/job.repository';
+import { deadlinePassedClauses, publicJobFilter } from '../../repositories/job.repository';
 
 /**
  * A job a search engine may show as open: published, not archived, and either without a deadline or with one that has
@@ -6,16 +6,15 @@ import { startOfTodayIST } from '../../repositories/job.repository';
  */
 export function liveJobFilter(now: Date): Record<string, unknown> {
   return {
-    status: 'published',
+    ...publicJobFilter(now),
     isDeleted: false,
     archivedAt: null,
-    $or: [{ lastDateToApply: null }, { lastDateToApply: { $gte: startOfTodayIST(now) } }],
   };
 }
 
 /** A published job whose deadline has passed. It still has a page, but is never offered as open. */
 export function expiredJobFilter(now: Date): Record<string, unknown> {
-  return { status: 'published', isDeleted: false, archivedAt: null, lastDateToApply: { $lt: startOfTodayIST(now) } };
+  return { status: 'published', isDeleted: false, archivedAt: null, $or: deadlinePassedClauses(now) };
 }
 
 export const originOf = (webAppUrl: string) => webAppUrl.replace(/\/+$/, '');

@@ -1,6 +1,6 @@
 import type { StagedStatus } from '@jobsetu/shared';
 import type { ClientSession, Types } from 'mongoose';
-import { startOfTodayIST } from '../../repositories/job.repository';
+import { jobDeadlinePassed } from '../../repositories/job.repository';
 import { buildSearchText } from '../job-search-text';
 import { Company, Job, JobSource, Location, Skill, StagedJob } from '../../models';
 import { ApiError } from '../../utils/api-error';
@@ -103,6 +103,7 @@ export async function createJobFromStaged(staged: StagedRow, company: { id: Type
     applyUrl: c.applyUrl,
     applyEmail: c.applyEmail,
     lastDateToApply: c.deadline ? new Date(c.deadline) : null,
+    deadlineHasTime: Boolean(c.deadline),
     status,
     postedAt: status === 'published' ? now : null,
     publishAt: scheduled ? opts.publishAt : null,
@@ -165,7 +166,9 @@ export const stagingService = {
     const policyScheduled = sourceDoc?.publishPolicy === 'scheduled';
     if (policyScheduled && !publishAt) throw ApiError.badRequest('This source publishes on a scheduled date. Give the publish date.');
     if (publishAt && publishAt <= new Date()) throw ApiError.badRequest('Choose a future publication time.');
-    if (s.fields.deadline && new Date(s.fields.deadline) < startOfTodayIST(publishAt ?? new Date())) throw ApiError.badRequest('The deadline must cover the publication date.');
+    if (s.fields.deadline && jobDeadlinePassed(new Date(s.fields.deadline), true, publishAt ?? new Date())) {
+      throw ApiError.badRequest('The deadline must be after the publication time.');
+    }
     const job = await StagedJob.db.transaction(async session => {
       const claimed = await StagedJob.updateOne({ _id: s._id, status: s.status, lastSeenAt: s.lastSeenAt }, { $set: { status: 'approved' } }, { session });
       if (!claimed.matchedCount) throw ApiError.conflict('The staged listing changed. Refresh and review it again.');

@@ -77,8 +77,8 @@ test('Company Import creates, previews, uploads a logo and links a new company t
 
   await page.getByRole('link', { name: 'Use in Job Importer' }).click();
   await expect(page).toHaveURL(/\/admin\/jobs\/ai-import\?companyId=/);
-  await expect(page.getByLabel('Source company (optional)', { exact: true })).toHaveValue(company.id);
-  await expect(page.getByLabel('Company', { exact: true })).toHaveValue(company.id);
+  await expect(page.getByRole('list', { name: 'Selected source company (optional)', exact: true })).toContainText(companyName);
+  await expect(page.getByRole('list', { name: 'Selected company', exact: true })).toContainText(companyName);
   await page.getByRole('textbox', { name: 'Hiring information', exact: true }).fill([
     'Title: Marigold Field Systems Engineer', 'Description: Build and maintain industrial monitoring deployments for enterprise customers.',
     'Type: Full-time', 'Work mode: Remote', 'Experience: 2 to 4 years',
@@ -109,6 +109,52 @@ test('Company Import selects a duplicate and changes only approved or blank fiel
   const response = await page.request.get('/api/v1/companies/juniper-reference-studio');
   expect((await response.json()).data).toMatchObject({ name: 'Juniper Reference Studio Ltd', description: newDescription,
     website: 'https://juniper.example.org', isVerified: true, industry: 'Design' });
+});
+
+test('uploads a company cover, replaces it and clears it on the public profile', async ({ page }) => {
+  const name = 'Cover Workflow Studio';
+  await page.goto('/admin/companies/new');
+  await page.getByLabel('Company name', { exact: true }).fill(name);
+  await page.getByLabel('Logo URL', { exact: true }).fill('https://example.org/cover-workflow-logo.png');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kv1sAAAAASUVORK5CYII=', 'base64');
+  async function upload(filename: string) {
+    await page.getByRole('button', { name: 'Choose from Media Library', exact: true }).last().click();
+    await page.getByLabel('cover image', { exact: true }).setInputFiles({ name: filename, mimeType: 'image/png', buffer: png });
+    const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/v1/admin/media' && res.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Upload and select cover image' }).click();
+    const uploaded = await response;
+    expect(uploaded.status()).toBe(201);
+    const { data } = await uploaded.json();
+    await expect(page.getByLabel('Cover image URL')).toHaveValue(data.path);
+    return data.path as string;
+  }
+  const first = await upload('first-company-cover.png');
+  await page.getByRole('button', { name: 'Save company', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/companies$/);
+  const profile = await page.context().newPage();
+  await profile.setViewportSize({ width: 390, height: 844 });
+  await profile.goto('/companies/cover-workflow-studio');
+  const image = (path: string) => profile.locator('img[src$="' + path + '"]');
+  await expect(image(first)).toBeVisible();
+  await expect.poll(() => image(first).evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+  const result = await page.request.get('/api/v1/admin/companies?q=' + encodeURIComponent(name));
+  const { data: [company] } = await result.json();
+  await page.goto('/admin/companies/' + company.id);
+  const second = await upload('second-company-cover.png');
+  await page.getByRole('button', { name: 'Save company', exact: true }).click();
+  await expect(page.getByText('Company changes saved.', { exact: true })).toBeVisible();
+  await profile.reload();
+  await expect(image(second)).toBeVisible();
+  await expect(image(first)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove cover image' }).click();
+  await page.getByRole('button', { name: 'Save company', exact: true }).click();
+  await expect.poll(async () => (await (await page.request.get('/api/v1/companies/cover-workflow-studio')).json()).data.coverUrl).toBeNull();
+  await profile.reload();
+  await expect(profile.getByRole('heading', { name, exact: false })).toBeVisible();
+  await expect(image(second)).toHaveCount(0);
+  const publicData = (await (await page.request.get('/api/v1/companies/cover-workflow-studio')).json()).data;
+  expect(publicData.logoUrl).toBe('https://example.org/cover-workflow-logo.png');
+  await profile.close();
 });
 
 test('Company Import offers AI Auto-Fill on create and edit forms', async ({ page }) => {

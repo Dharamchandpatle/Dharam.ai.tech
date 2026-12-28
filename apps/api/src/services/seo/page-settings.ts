@@ -3,6 +3,7 @@ import { SeoPage } from '../../models/seo-page.model';
 import { ApiError } from '../../utils/api-error';
 import { buildPagination, skipFor } from '../../utils/pagination';
 import { searchDocument } from './document';
+import { clearSitemapCache } from './sitemap';
 
 export async function listPageSettings(page: number, limit: number) {
   const [rows, total] = await Promise.all([
@@ -16,4 +17,5 @@ export async function savePageSettings({ path, ...fields }: SeoPageInput) {
   const page = await searchDocument(path);
   if ('redirect' in page) throw ApiError.badRequest('Enter the destination of the redirect.');
   await SeoPage.updateOne({ _id: path }, { $set: fields }, { upsert: true });
+  clearSitemapCache();
 }

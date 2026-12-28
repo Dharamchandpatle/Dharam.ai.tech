@@ -12,6 +12,16 @@ The source of truth is `apps/api/src/models/*.model.ts`. Enums live in `packages
 - **Soft delete** (`models/plugins/soft-delete.ts`) adds `isDeleted`, `deletedAt` and `deletedBy`. Find, count, update and aggregate exclude deleted docs automatically; opt out with `{ withDeleted: true }`. Unique keys use `partialFilterExpression: { isDeleted: false }` so a deleted slug or email can be reused.
 - **Index migrations**: `npm run db:indexes` runs `syncIndexes()` for every model. Production runs with `MONGODB_AUTO_INDEX=false`, and the sync runs as Render's pre-deploy step.
 
+## Job editor and company media
+
+- A job has one required Company ObjectId, one optional Category ObjectId, and arrays of Location and Skill ObjectIds. The staff API accepts up to 20 locations and 30 skills. Company industry is a string on the company profile.
+- Graduation batches are integer years from 2000 to 2100, with up to 30 selections in the staff API. Website Preferences can narrow the picker’s range. Previously saved and imported values remain available. Empty batches mean eligibility is unspecified. The data model has no separate unrestricted state.
+- Experience level is one of `fresher`, `entry`, `mid`, `senior`, or `lead`. The separate experience fields store numeric years and allow a null maximum. The existing default minimum is zero.
+- `lastDateToApply` is a nullable UTC MongoDB date. New staff and staged-import deadlines set `deadlineHasTime` and close at the stored instant. Existing documents with the flag absent or false keep calendar-day expiry in Asia/Kolkata. A blank time on a new dated deadline uses the end of the chosen day in India.
+- Job SEO stores meta title, meta description and social image. The job slug supplies the default canonical URL. Page metadata overrides and indexing settings are managed separately.
+- Company logos and covers each store independent `{ url, publicId }` values. The company detail DTO exposes them as `logoUrl` and `coverUrl`. Managed image references use the media API path.
+- No backfill, index migration, or relationship migration is required. The deadline flag and the two preferences bounds are additive.
+
 ## Collections
 
 | Model | Purpose | Key fields / refs | Indexes | Delete |
@@ -21,7 +31,7 @@ The source of truth is `apps/api/src/models/*.model.ts`. Enums live in `packages
 | **Admin** | Staff | email, role→Role, status | email unique*, role | soft |
 | **Role** | RBAC role | name, slug, permissions[]→Permission, isSystem | slug unique* | soft |
 | **Permission** | Capability `resource:action` | key (derived), resource (+`*`), action | key unique | hard |
-| **Company** | Employer profile | name, slug, logo{url,publicId}, website, type, size, industry, HQ, foundedYear, socialLinks, isVerified | slug unique*, name, type+name | soft |
+| **Company** | Employer profile | name, slug, logo{url,publicId}, cover{url,publicId}, website, type, size, industry, HQ, foundedYear, socialLinks, isVerified | slug unique*, name, type+name | soft |
 | **Category** | Job function | name, slug, icon, parent→Category, order, isActive | slug unique*, isActive+order, parent | soft |
 | **Skill** | Skill tag | name, slug, aliases[] | slug unique*, aliases | soft |
 | **Location** | City/state/remote | name, slug, state, type, isPopular, order | slug unique*, isPopular+order+name, state | soft |

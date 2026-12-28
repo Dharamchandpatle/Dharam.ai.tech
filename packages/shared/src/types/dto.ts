@@ -111,6 +111,7 @@ export interface GovernmentDetailsDTO {
 }
 
 export interface JobDetailDTO extends JobListItemDTO {
+  deadlineHasTime?: boolean;
   description: string;
   responsibilities: string[];
   requirements: string[];

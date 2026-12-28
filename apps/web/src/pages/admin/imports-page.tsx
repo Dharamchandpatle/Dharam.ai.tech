@@ -15,13 +15,13 @@ import { workspaceService as api } from '@/services/admin-workspace.service';
 
 type Counts = Record<string, number>;
 type Source = Omit<ImportSourceCreateInput, 'windowStartHour' | 'windowEndHour' | 'enabled'> & {
-  id: string; enabled: boolean; window: { startHour: number; endHour: number }; health: { state: string; lastError?: string } | null; nextRunAt: string | null;
+  id: string; enabled: boolean; window: { startHour: number; endHour: number }; health: { state: string; lastError?: string | null; lastRunAt: string | null; lastSuccessAt: string | null } | null; nextRunAt: string | null;
 };
-type Run = { id: string; sourceName: string; status: string; counts: Counts; startedAt: string; errorCount: number; error: string | null };
+type Run = { id: string; sourceId: string | null; sourceName: string; trigger: string; status: string; counts: Counts; startedAt: string; finishedAt: string | null; nextAttemptAt: string | null; errorCount: number; error: string | null };
 type Issue = { field: string; message: string; severity: string };
 type Staged = { retryFields?: Record<string,string>; id: string; status: string; sourceName: string; fields: { title?: string; companyName?: string }; issues: Issue[]; duplicateOf: { job: string; reason: string }[] };
 type Preview = { totalRows: number; malformedRows: number; counts: Counts; rows: { row: number; status: string; title: string | null; companyName: string | null; issues: Issue[] }[] };
-type ImportHealth = { staleImported: number; failedRunsLast24h: number; staged: Counts; applicationLinks: { broken: number; sample: { title: string; slug: string }[] }; closingSoon: number; scheduledDrafts: number; importedUnverifiedLive: number; tasks: { id: string; task: string; status: string; completedAt: string; durationMs: number }[] };
+type ImportHealth = { staleImported: number; failedRunsLast24h: number; staged: Counts; applicationLinks: { broken: number; sample: { title: string; slug: string }[] }; closingSoon: number; scheduledDrafts: number; importedUnverifiedLive: number; tasks: { id: string; task: string; source: string; trigger: string; status: string; startedAt: string | null; completedAt: string; lastSucceededAt: string | null; lastFailedAt: string | null; nextScheduledAt: string | null; summary: Counts | null; error: string | null; recovery: string | null; durationMs: number }[] };
 
 const label = 'grid gap-1.5 text-sm font-medium';
 const dateText = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
@@ -62,10 +62,14 @@ function Sources() {
   return <div className="space-y-4">
     {can('import:update') && <Button onClick={() => setEditor('new')}>Add source</Button>}
     <MutationFeedback error={act.error} message={outcome ?? (act.isSuccess && act.variables?.action === 'toggle' ? 'Source schedule updated.' : null)} />
+    {list.data?.items.length === 0 && <Card className="p-4 text-sm text-muted-foreground">
+      <p className="font-medium text-foreground">No scheduled import sources are configured.</p>
+      <p className="mt-1">Scheduled sources are approved external CSV or JSON feeds. Text, screenshot, PDF, URL, Excel and CSV uploads are manual import modes and do not appear here. Add a source only when you have documented permission and its terms and contact details.</p>
+    </Card>}
     <QueryContent query={list}>{list.data && <>
       <AdminTable title="Import sources" rows={list.data.items} columns={[
         { name: 'Source', render: (row) => <>{row.name}<p className="text-muted-foreground">{humanize(row.connectorType)}</p></> },
-        { name: 'Health', render: (row) => <>{row.enabled ? row.health?.state ?? 'Unknown' : 'Disabled'}<p className="text-muted-foreground">{row.health?.lastError}</p></> },
+        { name: 'Health / last sync', render: (row) => <>{row.enabled ? row.health?.state ?? 'Unknown' : 'Disabled'}<p className="text-muted-foreground">{row.health?.lastError ?? (row.health?.lastSuccessAt ? `Last successful sync ${dateText(row.health.lastSuccessAt)}` : row.health?.lastRunAt ? `Last attempt ${dateText(row.health.lastRunAt)}` : 'Not synced yet')}</p></> },
         { name: 'Next run (IST)', render: (row) => row.nextRunAt ? dateText(row.nextRunAt) : '—' },
         { name: 'Actions', render: (row) => can('import:import') && <div className="flex flex-wrap gap-2">
           {can('import:update') && <Button variant="outline" size="sm" onClick={() => setEditor(row)}>Edit</Button>}
@@ -123,14 +127,17 @@ function MappingInput({ initial }: { initial: Record<string, string> }) {
 
 function History() {
   const { page, setFilter } = useAdminFilters();
+  const { can } = useAdminPerms();
+  const qc = useQueryClient();
   const list = useQuery({ queryKey: ['admin', 'imports', 'history', page], queryFn: () => api.list<Run>('/import/runs', { page }) });
   const download = useMutation({ mutationFn: (id: string) => downloadCsv(`/api/v1/admin/import/runs/${id}/errors.csv`, {}, 'jobsetu-import-errors.csv') });
+  const retry = useMutation({ mutationFn: (id: string) => api.write<{ kind: string; status?: string; reason?: string }>(`/import/runs/${id}/retry`, 'POST', {}), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'imports'] }) });
   return <QueryContent query={list}>{list.data && <>
-    <MutationFeedback error={download.error} />
+    <MutationFeedback error={download.error ?? retry.error} message={retry.isSuccess ? `Retry ${humanize(retry.data.kind)}${retry.data.status ? ` · ${retry.data.status}` : ''}${retry.data.reason ? ` · ${retry.data.reason}` : ''}` : null} />
     <AdminTable title="Import history" rows={list.data.items} columns={[
-      { name: 'Source', render: (row) => row.sourceName }, { name: 'Status', render: (row) => row.status },
-      { name: 'Started (IST)', render: (row) => dateText(row.startedAt) },
-      { name: 'Result', render: (row) => <><CountsList counts={row.counts} /><p>{row.error}</p></> },
+      { name: 'Source', render: (row) => <>{row.sourceName}<p className="text-muted-foreground">{humanize(row.trigger)}</p></> }, { name: 'Status', render: (row) => row.status },
+      { name: 'Started / completed (IST)', render: (row) => <>{dateText(row.startedAt)}<p className="text-muted-foreground">{row.finishedAt ? dateText(row.finishedAt) : 'Still running'}</p></> },
+      { name: 'Result / recovery', render: (row) => <><CountsList counts={row.counts} /><p>{row.error}</p>{row.nextAttemptAt && <p className="text-muted-foreground">Next automatic retry {dateText(row.nextAttemptAt)}</p>}{can('import:import') && row.status === 'failed' && row.sourceId && <Button className="mt-2" variant="outline" size="sm" disabled={retry.isPending} onClick={() => retry.mutate(row.id)}>Retry source now</Button>}</> },
       { name: 'Errors', render: (row) => row.errorCount > 0 && <Button variant="outline" size="sm" disabled={download.isPending} onClick={() => download.mutate(row.id)}>Download CSV</Button> },
     ]} /><AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />
   </>}</QueryContent>;
@@ -259,8 +266,10 @@ function Health() {
     <Card className="space-y-3 p-4"><h2 className="font-semibold">Staged listings</h2><CountsList counts={data.data.staged} /></Card>
     <h2 className="font-semibold">Background tasks</h2>
     <AdminTable title="Background tasks" empty="No scheduled tasks have completed yet" rows={data.data.tasks} columns={[
-      { name: 'Task', render: (row) => row.task }, { name: 'Last result', render: (row) => row.status },
-      { name: 'Completed (IST)', render: (row) => dateText(row.completedAt) }, { name: 'Duration', render: (row) => `${row.durationMs} ms` },
+      { name: 'Task / source', render: (row) => <>{row.task}<p className="text-muted-foreground">{row.source} · {humanize(row.trigger)}</p></> }, { name: 'Status / counts', render: (row) => <>{row.status}{row.summary && <CountsList counts={row.summary} />}</> },
+      { name: 'Started / completed (IST)', render: (row) => <>{row.startedAt ? dateText(row.startedAt) : '—'}<p className="text-muted-foreground">{dateText(row.completedAt)}</p></> },
+      { name: 'Last sync / next run', render: (row) => <>{row.lastSucceededAt ? dateText(row.lastSucceededAt) : 'Not succeeded yet'}<p className="text-muted-foreground">{row.nextScheduledAt ? dateText(row.nextScheduledAt) : 'No next run recorded'}</p></> },
+      { name: 'Failure / recovery', render: (row) => row.error ? <>{row.error}<p className="text-muted-foreground">{row.recovery}</p></> : '—' },
     ]} />
     <AdminTable title="Broken application links" empty="No known broken application links" rows={data.data.applicationLinks.sample.map((row) => ({ ...row, id: row.slug }))}
       columns={[{ name: 'Job', render: (row) => row.title }, { name: 'Listing', render: (row) => <Link className="underline" to={`/jobs/${row.slug}`}>Open listing</Link> }]} />

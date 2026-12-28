@@ -101,7 +101,7 @@ async function pageData(path: string, min: number, origin: string): Promise<Page
     if (type === 'company') {
       const c = await companyService.detail(slug);
       return { title: c.seo?.metaTitle || c.name, heading: c.name, description: c.seo?.metaDescription || c.description,
-        body: [c.description || '', c.stats.openJobs + ' open jobs'], image: c.logoUrl, index: !!c.description || c.openJobs > 0,
+        body: [c.description || '', c.stats.openJobs + ' open jobs'], image: c.coverUrl || c.logoUrl, index: !!c.description || c.openJobs > 0,
         schema: organizationJsonLd(c, origin + path, mediaUrl), links: [{ name: 'Jobs at ' + c.name, path: '/jobs/company/' + c.slug }] };
     }
     const j = await jobService.getBySlug(slug, undefined, 'direct', false);

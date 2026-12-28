@@ -14,7 +14,7 @@ JobSetu lists jobs for discovery. Applications are made on the employer's own si
 
 Employer accounts are kept separate from job-seeker accounts. Signing in as a job seeker does not give access to the employer portal.
 
-**Account status.** A new employer account starts with status `pending`. The code does not block sign-in for this status; whether staff must approve employer accounts before they can publish is a process decision your administrator confirms. Company verification (§2) is the step that tells job seekers the company is who it claims to be.
+**Account status.** When staff approval is enabled, new employer accounts start pending. Verify your email before submitting listings. Staff review and publish each listing separately, and company verification (§2) controls the public company badge.
 
 ---
 
@@ -65,8 +65,9 @@ Do not paste a job from another site. Copy the employer's own text and check the
 Choose **Submit for review**. The listing is locked for editing and enters the review queue. JobSetu staff check it for accuracy and policy compliance.
 
 - **Changes requested**: staff write the reason and you receive it by email. Edit the draft and resubmit; it returns to the queue.
-- **Rejected**: staff write the reason and you receive it by email. The submission is closed to edits. Create a new listing if you still want to post.
-- **Approved**: the job goes live. You are notified by email.
+- **Rejected**: staff write the reason and you receive it by email. Open the rejected submission and choose **Create corrected draft** to revise and resubmit. The rejected version remains in your history.
+- **Approved**: the submission is waiting for a staff member with publishing access.
+- **Published**: the job is live and you are notified by email.
 
 ### 4.4 After publication
 - A **live** listing cannot be edited in place. To change it, **duplicate** it, edit the copy, and submit the copy for review. The original stays live until you close it.

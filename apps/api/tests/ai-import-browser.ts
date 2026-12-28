@@ -2,7 +2,7 @@ import { createApp } from '../src/app';
 import { env } from '../src/config/env';
 import { connectDatabase, disconnectDatabase } from '../src/config/database';
 import { bootstrapDatabase } from '../src/db/bootstrap';
-import { Category, Company, Location } from '../src/models';
+import { Admin, Category, CmsEntry, Company, JobSubmission, Location, Report } from '../src/models';
 import { aiService, createAiService } from '../src/services/ai/ai.service';
 import { companyQuoteFields } from '../src/services/ai/company-extraction.schema';
 import { quoteLimits } from '../src/services/ai/job-extraction.schema';
@@ -22,6 +22,24 @@ await Promise.all([
   Category.create({ name: 'Evidence Analytics', slug: 'evidence-analytics' }),
   Location.create({ name: 'Orchid Bay', slug: 'orchid-bay', state: 'Karnataka', country: 'India' }),
 ]);
+await CmsEntry.create({ key: 'navigation', state: 'published', version: 1, editedAt: new Date(),
+  editedBy: { id: (await Admin.findOne({ email: 'import-browser@example.org' }).orFail())._id, email: 'import-browser@example.org' },
+  publishedAt: new Date(), publishedVersion: 1, draft: null, live: { items: [
+    { label: 'Resources', url: '/articles', enabled: true, device: 'all', children: [{ label: 'Guides', url: '/about' }, { label: 'Contact', url: '/contact' }] },
+    { label: 'Jobs', url: '/jobs', enabled: true, device: 'all', children: [{ label: 'Remote roles', url: '/jobs/remote' }] },
+  ] } });
+const reviewCompany = await Company.findOne({ slug: 'orchid-evidence-labs' }).orFail();
+await JobSubmission.create({
+  submittedBy: { kind: 'Guest' }, contact: { name: 'Review Fixture', email: 'review-fixture@example.org' },
+  company: reviewCompany._id, status: 'submitted', payload: {
+    title: 'Review Fixture Engineer', companyName: reviewCompany.name, description: 'Check hiring records and prepare clear reports for internal review.',
+    jobType: 'full_time', workMode: 'onsite', experienceLevel: 'entry', applyUrl: 'https://hiring.example.org/review-fixture',
+  },
+});
+await Report.create({
+  targetType: 'Company', target: reviewCompany._id, reason: 'incorrect_details', details: 'The contact information on the public profile needs checking.',
+  reporter: { kind: 'Guest' }, status: 'open',
+});
 
 // Stub only model inference. Authentication, AI extraction, RBAC, catalog writes and job publication use the actual API.
 aiService.generate = createAiService(env, () => ({
@@ -30,6 +48,9 @@ aiService.generate = createAiService(env, () => ({
   async generate(request) {
     const sourceText = (JSON.parse(request.input) as { sourceText: string }).sourceText;
     if (sourceText.startsWith('Fixture rate limit')) throw { status: 429 };
+    if (request.systemInstruction.includes('Choose a single verbatim excerpt')) {
+      return { text: JSON.stringify({ excerpt: sourceText.slice(0, 170) }) };
+    }
     const lines = sourceText.split('\n');
     const quote = (label: string) => lines.find((line) => line.startsWith(label + ': '))?.slice(label.length + 2);
     if (request.systemInstruction.includes('company being profiled')) {

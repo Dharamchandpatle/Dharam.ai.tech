@@ -7,7 +7,7 @@ import { recordAudit } from './audit.service';
 import { buildSearchText } from './job-search-text';
 import { withRequestLeases } from './request-lease.service';
 import { dedupeKeysForJob } from './import/job-keys';
-import { startOfTodayIST } from '../repositories/job.repository';
+import { jobDeadlinePassed } from '../repositories/job.repository';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
 import { assertJobSlugAvailable } from './seo/redirects';
 import { env } from '../config/env';
@@ -28,18 +28,18 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
   const locationDocs = input.locationIds.length
     ? await Location.find({ _id: { $in: input.locationIds } }).select('_id').lean<{ _id: Types.ObjectId }[]>()
     : [];
-  const skillDocs = input.skillIds.length ? await Skill.find({ _id: { $in: input.skillIds } }).select('_id').lean<{ _id: Types.ObjectId }[]>() : [];
+  const skillDocs = input.skillIds.length ? await Skill.find({ _id: { $in: input.skillIds }, isActive: { $ne: false } }).select('_id').lean<{ _id: Types.ObjectId }[]>() : [];
   if (locationDocs.length !== new Set(input.locationIds).size || skillDocs.length !== new Set(input.skillIds).size) {
     throw ApiError.badRequest('Choose available locations and skills.');
   }
 
   const lastDate = input.lastDateToApply ? new Date(input.lastDateToApply) : null;
-  if (lastDate && lastDate < startOfTodayIST() && input.publishNow) {
+  if (input.publishNow && jobDeadlinePassed(lastDate, true)) {
     throw ApiError.conflict('The application deadline has already passed, so the listing cannot be published now. Set a future deadline or save it as a draft.');
   }
   const publishAt = input.publishAt ? new Date(input.publishAt) : null;
   if (publishAt && (input.publishNow || publishAt <= new Date())) throw ApiError.conflict('Choose a future publishing time or publish now.');
-  if (publishAt && lastDate && lastDate < startOfTodayIST(publishAt)) throw ApiError.conflict('The job would have expired by its publishing date.');
+  if (publishAt && jobDeadlinePassed(lastDate, true, publishAt)) throw ApiError.conflict('The job would have expired by its publishing time.');
   if ((publishAt || input.publishNow) && !input.applyUrl && !input.applyEmail) throw ApiError.badRequest('Add an application URL or email before publishing.');
   // Published now, or a draft (which the scheduler publishes when publishAt arrives).
   const status = input.publishNow ? 'published' : 'draft';
@@ -83,6 +83,7 @@ export async function createJobManually(input: AdminJobCreateOutput, actor: Staf
       applyUrl: input.applyUrl,
       applyEmail: input.applyEmail,
       lastDateToApply: lastDate,
+      deadlineHasTime: Boolean(lastDate),
       status,
       postedAt: status === 'published' ? new Date() : null,
       publishAt: status === 'draft' ? publishAt : null,

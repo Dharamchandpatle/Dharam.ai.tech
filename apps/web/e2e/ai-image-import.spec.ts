@@ -61,7 +61,7 @@ test('extracts, edits and publishes a job from a single screenshot', async ({ pa
   await sendScreenshot(page.getByRole('region', { name: 'Screenshot upload and paste area' }), 'paste', 'single.png');
   await page.getByRole('button', { name: 'Start import' }).click();
   await expect(page.getByLabel('Job title', { exact: true })).toHaveValue('Browser Screenshot Analyst');
-  await expect(page.getByLabel('Application deadline (IST)', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('No deadline', { exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Preview job' }).click();
   const preview = page.getByRole('dialog', { name: 'Job preview' });
   await expect(preview.getByRole('heading', { name: 'Browser Screenshot Analyst' })).toBeVisible();

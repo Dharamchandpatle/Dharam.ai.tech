@@ -1,4 +1,4 @@
-type SeriesKey = 'jobsPublished' | 'registrations' | 'views' | 'applyClicks' | 'pageOpens';
+type SeriesKey = 'jobsPublished' | 'registrations' | 'views' | 'applyClicks' | 'pageOpens' | 'externalRedirects' | 'trackedApplications';
 
 const COLORS: Record<SeriesKey, string> = {
   jobsPublished: 'var(--chart-1)',
@@ -6,6 +6,8 @@ const COLORS: Record<SeriesKey, string> = {
   views: 'var(--chart-3)',
   applyClicks: 'var(--chart-4)',
   pageOpens: 'var(--chart-1)',
+  externalRedirects: 'var(--chart-5)',
+  trackedApplications: 'var(--primary)',
 };
 
 const LABELS: Record<SeriesKey, string> = {
@@ -14,6 +16,8 @@ const LABELS: Record<SeriesKey, string> = {
   views: 'Job views',
   applyClicks: 'Apply clicks',
   pageOpens: 'Page opens',
+  externalRedirects: 'External redirects',
+  trackedApplications: 'Tracked applications',
 };
 
 /**

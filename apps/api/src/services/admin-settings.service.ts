@@ -1,4 +1,4 @@
-import { SITE_CONTENT_SETTINGS, type SettingUpdateInput } from '@jobsetu/shared';
+import { SEO_SETTING_KEYS, SITE_CONTENT_SETTINGS, type SettingUpdateInput } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
 import { SystemSetting } from '../models';
@@ -6,6 +6,7 @@ import { ApiError } from '../utils/api-error';
 import { invalidateMaintenanceMode } from '../middleware/maintenance';
 import { recordAudit } from './audit.service';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
+import { clearSitemapCache } from './seo/sitemap';
 
 interface SettingRow {
   _id: Types.ObjectId;
@@ -70,6 +71,7 @@ export const adminSettingsService = {
     doc.updatedBy = actor.id as unknown as Types.ObjectId;
     await doc.save();
     if (key === 'site.maintenance') invalidateMaintenanceMode();
+    if (Object.values(SEO_SETTING_KEYS).includes(key as typeof SEO_SETTING_KEYS[keyof typeof SEO_SETTING_KEYS])) clearSitemapCache();
     await recordAudit({
       actor: { kind: 'Admin', id: actor.id, email: actor.email },
       action: 'setting.update',

@@ -122,9 +122,14 @@ describe('defaultCheckLink (application link checks)', () => {
     expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
-  it('records a network failure as a failed check instead of throwing', async () => {
+  it('records a network failure as inconclusive instead of calling it broken', async () => {
     const fetchImpl = vi.fn(async () => { throw new TypeError('fetch failed'); });
     const out = await defaultCheckLink('https://careers.example.com/job/1', fetchImpl as unknown as typeof fetch, publicResolver);
-    expect(out).toEqual({ ok: false, status: null });
+    expect(out).toEqual({ ok: false, status: null, inconclusive: true });
+  });
+
+  it.each([401, 403, 408, 429, 500, 503])('treats HTTP %s as an inconclusive automated request', async (status) => {
+    const out = await defaultCheckLink('https://careers.example.com/job/1', vi.fn(async () => res(status)) as unknown as typeof fetch, publicResolver);
+    expect(out).toEqual({ ok: false, status, inconclusive: true });
   });
 });

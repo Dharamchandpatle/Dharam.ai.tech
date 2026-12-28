@@ -1,11 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { APPLY_METHODS, EXPERIENCE_LEVELS, JOB_ADMIN_ACTIONS, JOB_BULK_ACTIONS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, adminJobUpdateSchema, jobBulkPermission, type AdminJobBulkInput, type AdminJobStatusInput, type JobAdminAction } from '@jobsetu/shared';
+import { APPLY_METHODS, EXPERIENCE_LEVELS, EXPERIENCE_LEVEL_LABELS, JOB_ADMIN_ACTIONS, JOB_BULK_ACTIONS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, adminJobUpdateSchema, jobBulkPermission, type AdminJobBulkInput, type AdminJobStatusInput, type JobAdminAction } from '@jobsetu/shared';
 import { DownloadIcon, PencilIcon, StarIcon, CopyIcon } from 'lucide-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { humanize, MutationFeedback, QueryContent } from '@/components/admin/admin-data';
 import { JobDetailFields, jobDetailFields } from '@/components/admin/job-detail-fields';
+import { JobDeadlineFields, jobDeadlineInput, jobDeadlineUtc } from '@/components/admin/job-deadline-fields';
+import { JobCatalogPicker, catalogFields, catalogGrants, type JobCatalog, type JobCatalogChoice } from '@/components/admin/job-catalog-picker';
+import { ImportRecordSheet, recordKinds, type ImportRecord } from '@/components/admin/import-record-sheet';
+import { GraduationBatchPicker } from '@/components/admin/graduation-batch-picker';
+import { JobSeoFields } from '@/components/admin/job-seo-fields';
 import { ErrorState, EmptyState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -56,7 +61,7 @@ const STATUSES = Object.keys(STATUS_LABEL) as AdminJobRow['status'][];
 
 export default function AdminJobsPage() {
   const [params, setParams] = useSearchParams();
-  const { can } = useAdminPerms();
+  const { can, jobReviewRequired } = useAdminPerms();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<AdminJobBulkInput['action'] | ''>('');
@@ -123,6 +128,8 @@ export default function AdminJobsPage() {
     void qc.invalidateQueries({ queryKey: ['admin', 'overview'] });
     void qc.invalidateQueries({ queryKey: ['admin', 'job'] });
     void qc.invalidateQueries({ queryKey: ['admin', 'job-history'] });
+    void qc.invalidateQueries({ queryKey: ['jobs'] });
+    void qc.invalidateQueries({ queryKey: ['catalog'] });
   };
 
   const single = useMutation({
@@ -139,7 +146,7 @@ export default function AdminJobsPage() {
     mutationFn: (action: AdminJobBulkInput['action']) => adminService.bulkJobs({
       ids: selected, action,
       ...(action === 'assign_category' && { categoryId: bulkCategory === 'none' ? null : bulkCategory }),
-      ...(action === 'update_deadline' && { lastDateToApply: clearDeadline ? null : `${bulkDeadline}T00:00:00+05:30` }),
+      ...(action === 'update_deadline' && { lastDateToApply: clearDeadline ? null : jobDeadlineUtc(bulkDeadline, '') }),
     }),
     onSuccess: (res) => {
       setConfirming(false);
@@ -234,6 +241,7 @@ export default function AdminJobsPage() {
               <option value="submission">Approved submission</option>
               <option value="employer">Employer</option>
               <option value="import">Import</option>
+              <option value="ai">Universal AI Importer</option>
             </Select>
           </div>
           <div>
@@ -373,7 +381,8 @@ export default function AdminJobsPage() {
                       {r.isFeatured && <Badge variant="accent">Featured</Badge>}
                       {r.verified && <Badge variant="outline">Verified</Badge>}
                     </div>
-                    <p className="text-xs text-muted-foreground">{r.companyName} · {r.source}</p>
+                    <p className="text-xs text-muted-foreground">{r.companyName} · {r.importSessionId ? 'AI import' : r.source}</p>
+                    {r.importSessionId && can('ai:universal_import') && <Link className="text-xs underline" to={'/admin/content/ai-importer?session=' + r.importSessionId}>Open import session</Link>}
                   </td>
                   <td className="px-3 py-3"><Badge variant="outline">{r.publishAt ? 'Scheduled' : STATUS_LABEL[r.status]}</Badge>
                     {r.publishAt && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.publishAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST</p>}
@@ -389,7 +398,9 @@ export default function AdminJobsPage() {
                           <PencilIcon /> Edit
                         </Button>
                       )}
-                      {JOB_ADMIN_ACTIONS.filter((action) => JOB_TRANSITIONS[action].from.includes(r.status) && can(JOB_TRANSITIONS[action].permission) && (action !== 'cancel_schedule' || r.publishAt)).map((action) => (
+                      {JOB_ADMIN_ACTIONS.filter((action) => JOB_TRANSITIONS[action].from.includes(r.status) && can(JOB_TRANSITIONS[action].permission)
+                        && (action !== 'cancel_schedule' || r.publishAt)
+                        && (!(r.importSessionId || jobReviewRequired) || !['publish', 'schedule'].includes(action) || !['draft', 'pending_review'].includes(r.status))).map((action) => (
                         <Button
                           key={action}
                           variant={action === 'archive' ? 'ghost' : 'outline'}
@@ -464,17 +475,37 @@ function EditJobPanel({ job, onClose, onSaved }: { job: AdminJobRow; onClose: ()
 }
 
 function EditJobForm({ job, onSaved }: { job: AdminJobDetail; onSaved: () => void }) {
-  const dateInIndia = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
-  const deadline = job.lastDateToApply ? dateInIndia.format(new Date(job.lastDateToApply)) : '';
+  const { can } = useAdminPerms();
+  const deadline = jobDeadlineInput(job.lastDateToApply, job.deadlineHasTime);
+  const [record, setRecord] = useState<ImportRecord | null>(null);
+  const [changed, setChanged] = useState<Partial<Record<JobCatalog, string[]>>>({});
+  const [created, setCreated] = useState<Partial<Record<JobCatalog, JobCatalogChoice[]>>>({});
+  const [batchesEdited, setBatchesEdited] = useState(false);
+  const original: Record<JobCatalog, string[]> = {
+    companies: [job.companyId], categories: job.categoryId ? [job.categoryId] : [], locations: job.locationIds ?? [], skills: job.skillIds ?? [],
+  };
+  const displayed: Record<JobCatalog, JobCatalogChoice[]> = {
+    companies: [{ id: job.companyId, name: job.companyName }],
+    categories: job.category ? [{ id: job.category._id, name: job.category.name }] : [],
+    locations: (job.locations ?? []).map((row) => ({ ...row, id: row._id })),
+    skills: (job.skills ?? []).map((row) => ({ id: row._id, name: row.name })),
+  };
   const save = useMutation({
     mutationFn: (data: FormData) => {
       const text = (name: string) => String(data.get(name) ?? '').trim();
       const day = text('deadline');
+      const time = text('deadlineTime');
+      const details = jobDetailFields(data);
+      if (!batchesEdited) delete details.batches;
       const parsed = adminJobUpdateSchema.safeParse({
-        ...jobDetailFields(data), title: text('title'), description: text('description'),
+        ...details, title: text('title'), description: text('description'),
         jobType: text('jobType'), workMode: text('workMode'), experienceLevel: text('experienceLevel'), sector: text('sector'),
         applyMethod: text('applyMethod'), applyUrl: text('applyUrl') || null, applyEmail: text('applyEmail') || null,
-        lastDateToApply: day === deadline ? job.lastDateToApply : day ? `${day}T00:00:00+05:30` : null,
+        ...(day !== deadline.date || time !== deadline.time ? { lastDateToApply: jobDeadlineUtc(day, time) } : {}),
+        ...(changed.companies && { companyId: text('companyId') }),
+        ...(changed.categories && { categoryId: text('categoryId') || null }),
+        ...(changed.locations && { locationIds: data.getAll('locationIds').map(String) }),
+        ...(changed.skills && { skillIds: data.getAll('skillIds').map(String) }),
         isUrgent: data.has('urgent'),
       });
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message);
@@ -482,7 +513,10 @@ function EditJobForm({ job, onSaved }: { job: AdminJobDetail; onSaved: () => voi
     },
     onSuccess: onSaved,
   });
-  return <form className="min-w-0 space-y-4" onSubmit={(event) => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)); }}>
+  return <><form className="min-w-0 space-y-4" onSubmit={(event) => {
+    event.preventDefault();
+    if (!save.isPending) save.mutate(new FormData(event.currentTarget));
+  }}>
     <label className="grid gap-1 text-sm">Title<Input name="title" minLength={3} maxLength={150} required defaultValue={job.title} /></label>
     <label className="grid gap-1 text-sm">Description<Textarea name="description" rows={6} minLength={20} maxLength={20000} required defaultValue={job.description} /></label>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -490,15 +524,36 @@ function EditJobForm({ job, onSaved }: { job: AdminJobDetail; onSaved: () => voi
         ['jobType', 'Employment type', JOB_TYPES], ['workMode', 'Work mode', WORK_MODES],
         ['experienceLevel', 'Experience level', EXPERIENCE_LEVELS], ['sector', 'Sector', JOB_SECTORS], ['applyMethod', 'Application method', APPLY_METHODS],
       ] as const).map(([name, label, options]) => <label className="grid gap-1 text-sm" key={name}>{label}<Select name={name} defaultValue={job[name]}>
-        {options.map((option) => <option key={option} value={option}>{humanize(option)}</option>)}
+        {options.map((option) => <option key={option} value={option}>{name === 'experienceLevel' && option in EXPERIENCE_LEVEL_LABELS
+          ? EXPERIENCE_LEVEL_LABELS[option as keyof typeof EXPERIENCE_LEVEL_LABELS] : humanize(option)}</option>)}
       </Select></label>)}
-      <label className="grid gap-1 text-sm">Last date to apply (IST)<Input name="deadline" type="date" defaultValue={deadline} /></label>
       <label className="grid gap-1 text-sm">Application link<Input name="applyUrl" type="url" defaultValue={job.applyUrl ?? ''} /></label>
       <label className="grid gap-1 text-sm">Application email<Input name="applyEmail" type="email" defaultValue={job.applyEmail ?? ''} /></label>
     </div>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {([['companies', 'Company'], ['categories', 'Category'], ['locations', 'Locations'], ['skills', 'Skills']] as const).map(([entity, label]) =>
+        <JobCatalogPicker key={entity + ':' + (created[entity]?.length ?? 0)} entity={entity} label={label} name={catalogFields[entity]}
+          initial={changed[entity] ?? original[entity]} lookup={can(catalogGrants[entity])} required={entity === 'companies'}
+          multiple={entity === 'locations' || entity === 'skills'} suggestions={[...displayed[entity], ...(created[entity] ?? [])]}
+          onSelect={(ids) => setChanged((current) => ({ ...current, [entity]: ids }))}
+          onCreate={can(recordKinds[entity].permission) ? setRecord : undefined} />)}
+    </div>
+    <GraduationBatchPicker initial={job.batches} onEdit={() => setBatchesEdited(true)} />
+    <JobDeadlineFields initialDate={deadline.date} initialTime={deadline.time} published={job.status === 'published'}
+      original={job.lastDateToApply ? { utc: job.lastDateToApply, exact: job.deadlineHasTime } : undefined} />
     <label className="flex items-center gap-2 text-sm"><input name="urgent" type="checkbox" defaultChecked={job.isUrgent} />Urgent listing</label>
-    <JobDetailFields detail={job} />
+    <JobDetailFields detail={job} recruitment={Boolean(job.government)} />
+    <JobSeoFields detail={job} jobId={job.id} companyName={job.companyName} />
     <MutationFeedback error={save.error} />
     <Button size="sm" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</Button>
-  </form>;
+  </form>
+    {record && <ImportRecordSheet record={record} onClose={() => setRecord(null)} onCreated={(choice) => {
+      const entity = record.entity;
+      const current = changed[entity] ?? original[entity];
+      const next = entity === 'locations' || entity === 'skills' ? [...new Set([...current, choice.id])] : [choice.id];
+      setChanged((prior) => ({ ...prior, [entity]: next }));
+      setCreated((prior) => ({ ...prior, [entity]: [...(prior[entity] ?? []), choice] }));
+      setRecord(null);
+    }} />}
+  </>;
 }

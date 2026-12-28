@@ -17,7 +17,7 @@ import { ConfiguredNav } from '@/components/layout/site-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Select } from '@/components/ui/form-controls';
+import { Input, Select, Textarea } from '@/components/ui/form-controls';
 import { WaterWaveLoader } from '@/components/ui/water-wave-loader';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { SITE_SETTINGS_KEY, useSiteSettings } from '@/hooks/use-site-settings';
@@ -29,6 +29,7 @@ import { apiRequest } from '@/services/api-client';
 const labels: Partial<Record<CmsKey, string>> = { home: 'Homepage Builder', navigation: 'Navigation', footer: 'Footer', branding: 'Website Branding', 'social-media': 'Social Media Settings', banners: 'Banners and Promotions', preferences: 'Website Defaults', ...STATIC_CMS_PAGES };
 const top = ['home', 'banners', 'navigation', 'footer', 'branding', 'social-media', 'preferences'] as const;
 const labelFor = (key: CmsKey) => labels[key] ?? key;
+const cmsStateLabel = (state: CmsDocument['state']) => ({ review: 'In Review', changes_requested: 'Changes Requested' } as Partial<Record<CmsDocument['state'], string>>)[state] ?? humanize(state);
 const overviewKey = ['admin', 'cms', 'overview'];
 const cmsPath = (key: CmsKey) => `/api/v1/admin/cms/${key}`;
 const control = 'rounded-lg border bg-card p-4';
@@ -236,8 +237,10 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
   const { can } = useAdminPerms();
   const qc = useQueryClient();
   const [value, setValue] = useState(initial);
-  const [preview, setPreview] = useState<PreviewSize | ''>('');
+  const [preview, setPreview] = useState<PreviewSize | ''>(document.key === 'navigation' ? 'desktop' : '');
   const [confirmation, setConfirmation] = useState<CmsAction | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [scheduleLocal, setScheduleLocal] = useState(document.scheduledAt ? new Date(Date.parse(document.scheduledAt) + 19_800_000).toISOString().slice(0, 16) : '');
   const editable = can('setting:configure');
   const dirty = JSON.stringify(value) !== JSON.stringify(initial);
   const { key, version, state } = document;
@@ -249,7 +252,7 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
   const act = useMutation({ mutationFn: async (body: CmsAction) => (await apiRequest<CmsDocument>(`${cmsPath(key)}/actions`, { method: 'POST', body })).data, onSuccess });
   const busy = save.isPending || act.isPending;
   const next: Partial<Record<CmsDocument['state'], CmsAction['action']>> = { draft: 'review', review: 'approve', approved: 'publish' };
-  const labels: Record<CmsAction['action'], string> = { review: 'Submit for review', approve: 'Approve draft', reopen: 'Return to draft', publish: 'Publish changes', archive: 'Archive published version', restore: 'Restore as draft' };
+  const labels: Record<CmsAction['action'], string> = { review: 'Submit for review', approve: 'Approve draft', reopen: 'Request changes', reject: 'Reject draft', publish: 'Publish changes', archive: 'Archive published version', restore: 'Restore as draft', schedule: 'Schedule publication', cancel_schedule: 'Cancel scheduled publication' };
   const action = next[state];
   const legal = LEGAL_CMS_PAGES.includes(key as StaticCmsKey);
   return <>
@@ -257,37 +260,68 @@ function DocumentForm({ document, initial }: { document: CmsDocument; initial: u
       <Button asChild variant="outline"><Link to={Object.hasOwn(STATIC_CMS_PAGES, key) ? '/admin/content/pages' : '/admin/content'}>CMS overview</Link></Button>} />
     {key === 'social-media' && <SocialSettingsNotice editor />}
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      <Badge variant="outline">{humanize(state)}</Badge>
-      {document.publishedAt && <span className="text-sm text-muted-foreground">Live since {formatDate(document.publishedAt)}</span>}
+      <Badge variant="outline">{cmsStateLabel(state)}</Badge>
+      {document.publishedAt && <span className="text-sm text-muted-foreground">Published version {document.publishedVersion ?? 'legacy'} · Live since {formatDate(document.publishedAt)}</span>}
+      {document.editedAt && <span className="text-sm text-muted-foreground">Last edited {formatDate(document.editedAt)}{document.editedBy ? ` by ${document.editedBy.email}` : ''}</span>}
+      {document.createdAt && <span className="text-sm text-muted-foreground">Created {formatDate(document.createdAt)}</span>}
+      {document.updatedAt && <span className="text-sm text-muted-foreground">Updated {formatDate(document.updatedAt)}</span>}
+      {document.scheduledAt && <span className="text-sm text-muted-foreground">Scheduled for {new Date(document.scheduledAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</span>}
       {dirty && <span className="text-sm text-muted-foreground">Unsaved edits</span>}
     </div>
+    {(state === 'changes_requested' || state === 'rejected') && document.reviewNote && <p className="mb-3 rounded-lg border border-amber-500/40 p-3 text-sm"><strong>{state === 'rejected' ? 'Rejection reason' : 'Requested changes'}:</strong> {document.reviewNote}</p>}
+    {document.scheduleError && <p role="alert" className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm">Scheduled publication failed: {document.scheduleError} {document.scheduledAt ? 'The worker will retry.' : 'Retries stopped. Correct the issue and schedule it again.'}</p>}
     {legal && <p className="mb-4 rounded-lg border p-3 text-sm">Owner review is required before publishing policy text. DharamAiTech’s existing copy stays live until you publish a revision.</p>}
     <div className="mb-4 flex flex-wrap items-center gap-2">
       {key !== 'preferences' && <label className="flex items-center gap-2 text-sm">Preview<Select aria-label="Preview device" value={preview} className="w-auto" onChange={(event) => setPreview(event.target.value as PreviewSize | '')}>
         <option value="">Off</option><option value="desktop">Desktop</option><option value="tablet">Tablet</option><option value="mobile">Mobile</option>
       </Select></label>}
       {editable && <Button loading={save.isPending} disabled={busy || (!dirty && version > 0)} onClick={() => save.mutate()}>Save draft</Button>}
-      {editable && action && <Button variant="outline" loading={!confirmation && act.isPending && act.variables?.action === action}
-        disabled={busy || dirty || version === 0} onClick={() => action === 'publish' ? setConfirmation({ version, action }) : act.mutate({ version, action })}>{labels[action]}</Button>}
+      {editable && action && action !== 'publish' && <Button variant="outline" loading={!confirmation && act.isPending && act.variables?.action === action}
+        disabled={busy || dirty || version === 0} onClick={() => act.mutate({ version, action })}>{labels[action]}</Button>}
+      {editable && action === 'publish' && !document.scheduledAt && <Button variant="outline" loading={!confirmation && act.isPending && act.variables?.action === action}
+        disabled={busy || dirty} onClick={() => setConfirmation({ version, action })}>{labels[action]}</Button>}
+      {editable && state === 'review' && <Button variant="ghost" disabled={busy || dirty} loading={act.isPending && act.variables?.action === 'reject'}
+        onClick={() => setConfirmation({ version, action: 'reject' })}>Reject with reason</Button>}
       {editable && (state === 'review' || state === 'approved') && <Button variant="ghost" loading={act.isPending && act.variables?.action === 'reopen'}
-        disabled={busy || dirty} onClick={() => act.mutate({ version, action: 'reopen' })}>Return to draft</Button>}
+        disabled={busy || dirty} onClick={() => setConfirmation({ version, action: 'reopen' })}>Request changes</Button>}
+      {editable && state === 'approved' && !document.scheduledAt && <>
+        <label className="grid gap-1 text-xs">Schedule date and time <Input aria-label="Schedule publication in Asia/Kolkata" type="datetime-local" value={scheduleLocal} onChange={(event) => setScheduleLocal(event.target.value)} className="w-auto" /></label>
+        <span className="self-end pb-2 text-xs text-muted-foreground">Asia/Kolkata</span>
+        <Button variant="outline" disabled={busy || dirty || !scheduleLocal || new Date(`${scheduleLocal}:00+05:30`) <= new Date()} loading={act.isPending && act.variables?.action === 'schedule'}
+          onClick={() => act.mutate({ version, action: 'schedule', scheduledAt: new Date(`${scheduleLocal}:00+05:30`).toISOString() })}>Schedule publication</Button>
+      </>}
+      {editable && document.scheduledAt && <Button variant="outline" disabled={busy || dirty} loading={act.isPending && act.variables?.action === 'cancel_schedule'}
+        onClick={() => act.mutate({ version, action: 'cancel_schedule' })}>Cancel scheduled publication</Button>}
       {editable && document.live !== null && <Button variant="ghost" disabled={busy || dirty} onClick={() => setConfirmation({ version, action: 'archive' })}>Archive live version</Button>}
     </div>
+    {action === 'review' && (dirty || version === 0) && <p className="mb-3 text-sm text-muted-foreground">Save the draft before submitting it for review.</p>}
+    {!editable && <p className="mb-3 text-sm text-muted-foreground">Your role can view this document but does not have setting:configure, which is required to edit, approve, restore or publish it.</p>}
     {confirmation && <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border p-3" role="group" aria-label="Confirm CMS action">
-      <Button loading={act.isPending} disabled={busy || dirty} onClick={() => act.mutate(confirmation)}>Confirm {labels[confirmation.action].toLowerCase()}</Button>
-      <Button disabled={busy} variant="ghost" onClick={() => { setConfirmation(null); act.reset(); }}>Cancel</Button>
+      {(confirmation.action === 'reopen' || confirmation.action === 'reject') && <label className="grid w-full gap-1 text-sm">{confirmation.action === 'reject' ? 'Reason for rejection' : 'What needs changing'}
+        <Textarea value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} rows={2} />
+      </label>}
+      <Button loading={act.isPending} disabled={busy || dirty || (['reopen', 'reject'].includes(confirmation.action) && reviewNote.trim().length < 5)}
+        onClick={() => act.mutate(['reopen', 'reject'].includes(confirmation.action) ? { ...confirmation, note: reviewNote.trim() } : confirmation)}>
+        Confirm {labels[confirmation.action].toLowerCase()}
+      </Button>
+      <Button disabled={busy} variant="ghost" onClick={() => { setConfirmation(null); setReviewNote(''); act.reset(); }}>Cancel</Button>
     </div>}
     <MutationFeedback error={save.error ?? act.error} />
+    {can('audit_log:read') && <Link className="mb-4 inline-block text-sm underline" to="/admin/audit?resourceType=SystemSetting">View CMS audit history</Link>}
     {preview && <section className="my-4 space-y-2 rounded-xl border bg-muted/30 p-3" aria-label="Draft preview"
       onClickCapture={(event) => { if ((event.target as Element).closest('a')) { event.preventDefault(); event.stopPropagation(); } }}
       onSubmitCapture={(event) => { event.preventDefault(); event.stopPropagation(); }}>
       <h2 className="text-sm font-semibold">Draft preview · {humanize(preview)}</h2><Preview section={key} value={value} size={preview} />
     </section>}
     <fieldset disabled={!editable || busy} className="min-w-0"><Fields section={key} value={value} change={setValue} /></fieldset>
-    {document.revisions.length > 0 && <Card className="mt-4 space-y-2 p-4"><h2 className="font-semibold">Published revisions</h2>
-      <ul className="space-y-2">{document.revisions.map((revision) => <li key={revision.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span>{revision.action === 'publish' ? 'Published' : 'Archived'} · {new Date(revision.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
-        {editable && <Button size="sm" variant="outline" disabled={busy || dirty} onClick={() => setConfirmation({ version, action: 'restore', revisionId: revision.id })}>Restore as draft</Button>}
+    {document.revisions.length > 0 && <Card className="mt-4 space-y-2 p-4"><h2 className="font-semibold">Published versions</h2>
+      <ul className="space-y-2">{document.revisions.map((revision) => <li key={revision.id} className="rounded-lg border p-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{revision.action === 'publish' ? 'Published' : 'Archived'} · {new Date(revision.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}{revision.editor ? ` · ${revision.editor.email}` : ''}</span>
+          {editable && <Button size="sm" variant="outline" disabled={busy || dirty} onClick={() => setConfirmation({ version, action: 'restore', revisionId: revision.id })}>Restore as draft</Button>}
+        </div>
+        {!!revision.changedFields.length && <p className="mt-1 text-xs text-muted-foreground">Changed fields: {revision.changedFields.join(', ')}</p>}
+        <details className="mt-2"><summary className="cursor-pointer">View this version</summary><div className="mt-2"><Preview section={key} value={revision.value} size="desktop" /></div></details>
       </li>)}</ul>
     </Card>}
   </>;

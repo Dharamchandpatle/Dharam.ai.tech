@@ -32,13 +32,13 @@ test('previews original PDF pages, selects one position, saves its notification 
   await page.getByText('Additional source details (1)', { exact: true }).click();
   await page.getByRole('button', { name: 'Page 3', exact: true }).click();
   await expect(page.getByText('Page 3 of 3', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Application deadline (IST)', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('No deadline', { exact: true })).toBeChecked();
   await page.getByRole('combobox', { name: 'Job type', exact: true }).selectOption('full_time');
   await page.getByRole('combobox', { name: 'Work mode', exact: true }).selectOption('onsite');
-  await page.getByRole('combobox', { name: 'Experience', exact: true }).selectOption('entry');
+  await page.getByRole('combobox', { name: 'Experience level', exact: true }).selectOption('entry');
   await page.getByRole('combobox', { name: 'Sector', exact: true }).selectOption('government');
   await page.getByLabel('Application email', { exact: true }).fill('applications@atlas.example.org');
-  await page.getByText('Eligibility, compensation and SEO', { exact: true }).click();
+  await page.getByText('Eligibility and compensation', { exact: true }).click();
   await expect(page.getByLabel('Notification number', { exact: true })).toHaveValue('AEB/2031/04');
   await page.getByLabel('Notification vacancies for this post', { exact: true }).fill('7');
   await page.getByRole('button', { name: 'Preview job' }).click();
@@ -69,7 +69,7 @@ test('extracts structured fields and page evidence from a scan-only PDF', async 
   await page.getByRole('button', { name: 'Start import' }).click();
   await expect(page.getByText('2 extracted · 0 confirmed reviewed')).toBeVisible();
   await expect(page.getByLabel('Job title', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Application deadline (IST)', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('No deadline', { exact: true })).toBeChecked();
   const id = new URL(page.url()).searchParams.get('session');
   const { data } = await (await page.request.get('/api/v1/admin/ai/imports/sessions/' + id)).json();
   expect(data.pdf).toEqual({ pages: 1, range: { start: 1, end: 1 } });

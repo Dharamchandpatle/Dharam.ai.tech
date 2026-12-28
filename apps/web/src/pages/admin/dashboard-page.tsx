@@ -1,7 +1,7 @@
 import { ArrowUpRightIcon, DownloadIcon, RefreshCwIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { adminAnalyticsQuerySchema, type HealthReport } from '@jobsetu/shared';
 import { AdminSkeleton, PageHeader } from '@/components/admin/admin-shell';
 import { ADMIN_ACTIONS } from '@/components/admin/admin-navigation';
@@ -9,32 +9,21 @@ import { RankedBars, SeriesChart } from '@/components/admin/series-chart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ErrorState } from '@/components/common/states';
-import { adminService, downloadCsv, type Overview, type Period, type Series } from '@/services/admin.service';
+import { adminService, downloadCsv, type Overview, type Series } from '@/services/admin.service';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { SocialSettingsNotice } from '@/components/admin/social-settings-notice';
 import { workspaceService } from '@/services/admin-workspace.service';
 
-/** Calendar days in India time, so "last 7 days" matches what the team sees on the clock. */
-const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-const shiftDays = (day: string, n: number) => {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-const RANGES = [
-  { label: 'Today', value: 'today' }, { label: 'Yesterday', value: 'yesterday' },
-  { label: 'Last 7 days', value: '7' }, { label: 'Last 30 days', value: '30' },
-  { label: 'Last 90 days', value: '90' }, { label: 'Custom range', value: 'custom' },
-] as const;
+import { ANALYTICS_RANGES, analyticsRange, calendarDay, shiftDays, type AnalyticsRange } from '@/lib/admin-dates';
 
 const n = (v: number) => v.toLocaleString('en-IN');
 
-function Kpi({ label, value, hint, href }: { label: string; value: number; hint?: string; href?: string }) {
+function Kpi({ label, value, hint, href }: { label: string; value: number | string; hint?: string; href?: string }) {
   const body = (
     <Card className="h-full">
       <CardContent className="space-y-1 p-4">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <p className="text-2xl font-semibold tabular-nums">{n(value)}</p>
+        <p className="text-2xl font-semibold tabular-nums">{typeof value === 'number' ? n(value) : value}</p>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
@@ -48,30 +37,30 @@ function Kpi({ label, value, hint, href }: { label: string; value: number; hint?
   );
 }
 
-/** Change against the comparison period. Shows "new" when the previous period had nothing to compare with. */
-function Delta({ current, previous }: { current: number; previous: number | undefined }) {
-  if (previous === undefined) return null;
-  if (previous === 0) return <span className="text-xs text-muted-foreground">{current === 0 ? 'No change' : 'New vs. none before'}</span>;
-  const pct = Math.round(((current - previous) / previous) * 1000) / 10;
+function Delta({ current, previous }: { current: number; previous: number }) {
+  const difference = current - previous;
+  const pct = previous === 0 ? null : (difference / previous) * 100;
+  const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString('en-IN', { maximumFractionDigits: 1 })}`;
   return (
-    <span className={pct >= 0 ? 'text-xs text-success' : 'text-xs text-destructive'}>
-      {pct >= 0 ? '+' : ''}
-      {pct}% vs. previous ({n(previous)})
-    </span>
+    <dl className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap justify-between gap-x-2"><dt>Previous</dt><dd>{n(previous)}</dd></div>
+      <div className="flex flex-wrap justify-between gap-x-2"><dt>Difference</dt><dd>{signed(difference)}</dd></div>
+      <div className="flex flex-wrap justify-between gap-x-2"><dt>Change</dt><dd>{pct === null ? 'N/A' : `${signed(pct)}%`}</dd></div>
+    </dl>
   );
 }
 
 export default function AdminDashboardPage({ analyticsOnly = false }: { analyticsOnly?: boolean }) {
   const { can, roleSlug } = useAdminPerms();
   const [params] = useSearchParams();
+  const { hash } = useLocation();
   const section = analyticsOnly ? params.get('section') : null;
-  const [range, setRange] = useState('30');
+  const [range, setRange] = useState<AnalyticsRange>('30');
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [compare, setCompare] = useState(true);
-  const today = todayIST();
-  const to = range === 'yesterday' ? shiftDays(today, -1) : range === 'custom' ? custom?.to ?? today : today;
-  const from = range === 'today' || range === 'yesterday' ? to : range === 'custom' ? custom?.from ?? shiftDays(today, -29) : shiftDays(to, -(Number(range) - 1));
+  const today = calendarDay(new Date());
+  const { from, to } = analyticsRange(range, today, custom);
   const q = { from, to, compare };
   const overview = useQuery({
     queryKey: ['admin', 'overview', from, to, compare],
@@ -89,6 +78,14 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
     target?.scrollIntoView({ block: 'start' });
     target?.focus({ preventScroll: true });
   }, [section, hasOverview]);
+  useEffect(() => {
+    if (hash !== '#quick-actions') return;
+    const shortcuts = document.getElementById('quick-actions');
+    shortcuts?.scrollIntoView({ block: 'start' });
+    shortcuts?.focus({ preventScroll: true });
+  }, [hash]);
+
+  if (!analyticsOnly && params.get('view') === 'actions') return <Navigate to="/admin#quick-actions" replace />;
 
   const doExport = async () => {
     setExporting(true);
@@ -113,10 +110,10 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
             <select
               id="range"
               value={range}
-              onChange={(e) => { setDateError(null); setRange(e.target.value); }}
+              onChange={(e) => { setDateError(null); setExportError(null); setRange(e.target.value as AnalyticsRange); }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
             >
-              {RANGES.map((r) => (
+              {ANALYTICS_RANGES.map((r) => (
                 <option key={r.value} value={r.value}>
                   {r.label}
                 </option>
@@ -128,7 +125,7 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
             </label>
             <Button variant="outline" size="icon" aria-label="Refresh dashboard" disabled={overview.isFetching} onClick={() => { void overview.refetch(); }}><RefreshCwIcon /></Button>
             {can('analytics:export') && (
-              <Button variant="outline" size="sm" onClick={doExport} disabled={exporting || overview.isPending}>
+              <Button variant="outline" size="sm" onClick={doExport} disabled={exporting || !overview.data}>
                 <DownloadIcon /> {exporting ? 'Preparing…' : 'Export CSV'}
               </Button>
             )}
@@ -164,17 +161,20 @@ export default function AdminDashboardPage({ analyticsOnly = false }: { analytic
 
 function QuickActions() {
   const { can } = useAdminPerms();
-  const actions = ADMIN_ACTIONS.filter((action) => can(action.permission));
+  const actions = ADMIN_ACTIONS.filter((action) => can(action.permission) && (!action.alsoRequires || can(action.alsoRequires)));
   if (!actions.length) return null;
-  return <section aria-labelledby="quick-actions" className="mb-6 rounded-xl border border-border bg-card p-4">
-    <h2 id="quick-actions" className="mb-3 text-sm font-semibold">Quick actions</h2>
-    <div className="flex flex-wrap gap-2">{actions.map(({ label, to }) => <Button key={to} asChild size="sm" variant="outline">
-      <Link to={to}>{label}<ArrowUpRightIcon /></Link>
-    </Button>)}</div>
+  return <section id="quick-actions" tabIndex={-1} aria-labelledby="quick-actions-heading" className="mb-6 scroll-mt-24 rounded-xl border border-border bg-card p-4">
+    <h2 id="quick-actions-heading" className="mb-3 text-sm font-semibold">Quick actions</h2>
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{actions.map(({ label, to, description }) => <li key={to}>
+      <Link className="block h-full rounded-lg border border-border px-3 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" to={to}>
+        <span className="inline-flex items-center gap-1 text-sm font-medium">{label}<ArrowUpRightIcon className="size-3.5" aria-hidden /></span>
+        <span className="block text-xs text-muted-foreground">{description}</span>
+      </Link>
+    </li>)}</ul>
   </section>;
 }
 
-const SERIES_KEYS = ['jobsPublished', 'registrations', 'views', 'applyClicks'] as const;
+const SERIES_KEYS = ['jobsPublished', 'registrations', 'views', 'applyClicks', 'externalRedirects', 'trackedApplications'] as const;
 type Grouping = 'daily' | 'weekly' | 'monthly';
 
 function groupedSeries(series: Series[], grouping: Grouping) {
@@ -183,8 +183,10 @@ function groupedSeries(series: Series[], grouping: Grouping) {
   for (const point of series) {
     const weekday = new Date(`${point.date}T00:00:00Z`).getUTCDay();
     const date = grouping === 'monthly' ? point.date.slice(0, 7) : shiftDays(point.date, -((weekday + 6) % 7));
-    const bucket = buckets.get(date) ?? { date, jobsPublished: 0, registrations: 0, views: 0, applyClicks: 0 };
+    const bucket = buckets.get(date) ?? { date: point.date, jobsPublished: 0, registrations: 0, views: 0, applyClicks: 0,
+      externalRedirects: 0, trackedApplications: 0, reportsOpened: 0 };
     for (const key of SERIES_KEYS) bucket[key] += point[key];
+    bucket.endDate = point.date;
     buckets.set(date, bucket);
   }
   return [...buckets.values()];
@@ -192,10 +194,11 @@ function groupedSeries(series: Series[], grouping: Grouping) {
 
 function Body({ data, analyticsOnly }: { data: Overview; analyticsOnly: boolean }) {
   const { can } = useAdminPerms();
-  const [grouping, setGrouping] = useState<Grouping>('daily');
+  const [groupingOverride, setGrouping] = useState<Grouping | null>(null);
+  const grouping = groupingOverride ?? (data.window.days > 31 ? 'weekly' : 'daily');
   const t = data.totals;
   const c = data.current;
-  const p: Partial<Period> = data.previous ?? {};
+  const p = data.previous;
   const g = data.growth;
 
   return (
@@ -243,7 +246,7 @@ function Body({ data, analyticsOnly }: { data: Overview; analyticsOnly: boolean 
               <CardContent className="space-y-1 p-4">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
                 <p className="text-2xl font-semibold tabular-nums">{n(c[key])}</p>
-                {data.comparison && <Delta current={c[key]} previous={p[key]} />}
+                {data.comparison && p && <Delta current={c[key]} previous={p[key]} />}
               </CardContent>
             </Card>
           ))}

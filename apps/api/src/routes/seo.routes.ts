@@ -25,6 +25,7 @@ publicSeoRouter.get('/landing', seoController.landing);
 /** Admin view. Changing the switches uses the existing settings screen (setting:configure). */
 export const adminSeoRouter = Router();
 adminSeoRouter.get('/overview', requirePermission('setting:read'), seoController.overview);
+adminSeoRouter.post('/sitemaps/refresh', requirePermission('setting:configure'), seoController.refreshSitemaps);
 adminSeoRouter.get('/pages', requirePermission('setting:read'), seoController.pages);
 adminSeoRouter.post('/pages', requirePermission('setting:configure'), seoController.savePage);
 adminSeoRouter.delete('/pages', requirePermission('setting:configure'), seoController.removePage);

@@ -162,7 +162,7 @@ interface CacheEntry {
   at: number;
   entries: SitemapEntry[];
 }
-const CACHE_MS = 10 * 60_000;
+const CACHE_MS = 60_000;
 const cache = new Map<SitemapKind, CacheEntry>();
 
 /** Forgets cached entries. Call after SEO settings change, and in tests. */
@@ -170,7 +170,7 @@ export function clearSitemapCache(): void {
   cache.clear();
 }
 
-/** Entries for a kind, cached for ten minutes. Always empty when indexing is switched off. */
+/** Entries for a kind, cached for one minute. Always empty when indexing is switched off. */
 export async function sitemapEntries(kind: SitemapKind, now = new Date()): Promise<SitemapEntry[]> {
   const settings = await seoSettings();
   if (!settings.indexingEnabled) return [];
@@ -188,14 +188,21 @@ export interface SitemapStatusRow {
   kind: SitemapKind;
   urls: number;
   files: number;
+  generatedAt: string | null;
 }
 
 /** URLs and sitemap files per kind, as the search engines will receive them. Used by the admin overview. */
 export async function sitemapStatus(now = new Date()): Promise<SitemapStatusRow[]> {
   return Promise.all(SITEMAP_KIND_ORDER.map(async kind => {
     const urls = (await sitemapEntries(kind, now)).length;
-    return { kind, urls, files: Math.ceil(urls / SITEMAP_CHUNK_SIZE) };
+    return { kind, urls, files: Math.ceil(urls / SITEMAP_CHUNK_SIZE), generatedAt: cache.get(kind)?.at ? new Date(cache.get(kind)!.at).toISOString() : null };
   }));
+}
+
+/** Force fresh database queries for every sitemap kind and return the resulting status. */
+export async function refreshSitemaps(now = new Date()): Promise<SitemapStatusRow[]> {
+  clearSitemapCache();
+  return sitemapStatus(now);
 }
 
 /** One sitemap file's worth of entries. Page numbers start at 1. */

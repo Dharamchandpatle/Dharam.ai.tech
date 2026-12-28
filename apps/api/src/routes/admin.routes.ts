@@ -115,10 +115,12 @@ adminRouter.get(
 adminRouter.get('/submissions/:id', requirePermission('submission:read'), validate({ params: idParams }), adminController.getSubmission);
 adminRouter.post(
   '/submissions/:id/decision',
+  requirePermission('submission:read'),
   requirePermission('submission:approve'),
   validate({ params: idParams }),
   adminController.decideSubmission,
 );
+adminRouter.post('/submissions/:id/publish', requirePermission('submission:read'), requirePermission('job:publish'), validate({ params: idParams }), adminController.publishSubmission);
 
 // Reports
 adminRouter.get('/reports/summary', requirePermission('report:read'), adminController.reportSummary);

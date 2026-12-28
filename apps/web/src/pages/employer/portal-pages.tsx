@@ -274,6 +274,8 @@ export function ListingsPage() {
                     </Link>
                     <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <Badge variant={STATUS_VARIANT[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                      {s.listing?.status === 'draft' && <Badge variant="outline">Listing paused</Badge>}
+                      {s.listing && ['closed', 'expired'].includes(s.listing.status) && <Badge variant="outline">Listing {s.listing.status}</Badge>}
                       Updated {formatDate(s.updatedAt)}
                       {s.deadline && <> · Closes {formatDate(s.deadline)}</>}
                     </p>
@@ -283,14 +285,17 @@ export function ListingsPage() {
                     {s.reviewNotes && s.status === 'rejected' && <p className="text-sm">Reason: {s.reviewNotes}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {s.status === 'published' && can('jobs:pause') && (
+                    {s.listing?.status === 'published' && can('jobs:pause') && (
                       <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: s.id, action: 'pause' })}>Pause</Button>
                     )}
-                    {s.status === 'published' && can('jobs:close') && (
+                    {s.listing?.status === 'draft' && can('jobs:pause') && (
+                      <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: s.id, action: 'resume' })}>Resume</Button>
+                    )}
+                    {s.listing && ['published', 'draft', 'expired'].includes(s.listing.status) && can('jobs:close') && (
                       <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: s.id, action: 'close' })}>Close</Button>
                     )}
                     {can('jobs:create') && (
-                      <Button size="sm" variant="ghost" disabled={dup.isPending} onClick={() => dup.mutate(s.id)}>Duplicate</Button>
+                      <Button size="sm" variant="ghost" disabled={dup.isPending} onClick={() => dup.mutate(s.id)}>{s.status === 'rejected' ? 'Create corrected draft' : 'Duplicate'}</Button>
                     )}
                   </div>
                 </CardContent>
@@ -320,7 +325,7 @@ const EDUCATION = ['10th', '12th', 'diploma', 'graduate', 'postgraduate', 'docto
 function fromSubmission(s: EmployerSubmission | null): SubmissionInput {
   return {
     title: s?.title ?? '',
-    description: '',
+    description: s?.description ?? '',
     jobType: s?.jobType ?? 'full_time',
     workMode: s?.workMode ?? 'onsite',
     experienceLevel: s?.experienceLevel ?? 'fresher',
@@ -330,8 +335,10 @@ function fromSubmission(s: EmployerSubmission | null): SubmissionInput {
     applyUrl: s?.applyUrl ?? null,
     applyEmail: s?.applyEmail ?? null,
     lastDateToApply: s?.deadline ?? null,
-    experience: { min: 0, max: null },
-    salary: { isDisclosed: false, min: null, max: null, period: 'year' },
+    experience: s?.experience ?? { min: 0, max: null },
+    salary: s?.salary ?? { isDisclosed: false, min: null, max: null, period: 'year' },
+    sector: s?.sector, educationLevels: s?.educationLevels, batches: s?.batches, preferredSkillIds: s?.preferredSkillIds,
+    openings: s?.openings, eligibilityNotes: s?.eligibilityNotes, selectionProcess: s?.selectionProcess,
   };
 }
 
@@ -358,7 +365,8 @@ export function ListingFormPage() {
       companyId={companyId}
       sub={sub}
       locked={locked}
-      canEdit={can('jobs:edit') || !editing}
+      canEdit={editing ? can('jobs:edit') : can('jobs:create')}
+      canCopy={can('jobs:create')}
       categories={categories.data ?? []}
       locations={locations.data ?? []}
       skills={skills.data ?? []}
@@ -375,6 +383,7 @@ function ListingForm({
   sub,
   locked,
   canEdit,
+  canCopy,
   categories,
   locations,
   skills,
@@ -384,27 +393,41 @@ function ListingForm({
   sub: EmployerSubmission | null;
   locked: boolean;
   canEdit: boolean;
+  canCopy: boolean;
   categories: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   skills: { id: string; name: string }[];
   onSaved: (s: EmployerSubmission) => void;
 }) {
   const [v, setV] = useState<SubmissionInput>(() => fromSubmission(sub));
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(sub?.description ?? '');
+  const [draftId, setDraftId] = useState(sub?.id ?? '');
   const [skillFilter, setSkillFilter] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deadlineDate, setDeadlineDate] = useState(sub?.deadline ? sub.deadline.slice(0, 10) : '');
+  const initialDay = sub?.deadline ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(sub.deadline)) : '';
+  const [deadlineDate, setDeadlineDate] = useState(initialDay);
   const disabled = locked || !canEdit;
 
+  const navigate = useNavigate();
+  const history = useQuery({ queryKey: ['employer', companyId, 'submission-history', sub?.id],
+    queryFn: () => employerService.reviewHistory(companyId, sub!.id), enabled: Boolean(sub) });
+  const copy = useMutation({ mutationFn: () => employerService.duplicate(companyId, sub!.id),
+    onSuccess: (next) => navigate(`/employer/${companyId}/listings/${next.id}`),
+    onError: (error) => setNotice(error instanceof ApiRequestError ? error.message : 'Could not copy this submission.') });
+  async function writeDraft(payload: SubmissionInput) {
+    const saved = draftId ? await employerService.updateSubmission(companyId, draftId, payload) : await employerService.createSubmission(companyId, payload);
+    setDraftId(saved.id);
+    return saved;
+  }
   const save = useMutation({
-    mutationFn: (body: SubmissionInput) => (sub ? employerService.updateSubmission(companyId, sub.id, body) : employerService.createSubmission(companyId, body)),
+    mutationFn: writeDraft,
     onSuccess: (saved) => { setProblems([]); setNotice('Draft saved.'); onSaved(saved); },
     onError: (err) => setNotice(err instanceof ApiRequestError ? err.message : 'The draft could not be saved.'),
   });
   const submit = useMutation({
     mutationFn: async () => {
-      const saved = sub ? await employerService.updateSubmission(companyId, sub.id, body()) : await employerService.createSubmission(companyId, body());
+      const saved = await writeDraft(body());
       return employerService.submitForReview(companyId, saved.id);
     },
     onSuccess: (s) => { setProblems([]); setNotice('Sent for review. DharamAiTech reviews every listing before it goes live.'); onSaved(s); },
@@ -419,11 +442,12 @@ function ListingForm({
   });
 
   function body(): SubmissionInput {
-    const deadline = deadlineDate ? new Date(`${deadlineDate}T23:59:59+05:30`).toISOString() : null;
+    const deadline = deadlineDate === initialDay ? sub?.deadline ?? null
+      : deadlineDate ? new Date(`${deadlineDate}T23:59:59.999+05:30`).toISOString() : null;
     return { ...v, description, lastDateToApply: deadline };
   }
 
-  const onSave = (e: FormEvent) => { e.preventDefault(); if (!disabled) save.mutate(body()); };
+  const onSave = (e: FormEvent) => { e.preventDefault(); if (!disabled && !save.isPending && !submit.isPending) save.mutate(body()); };
   const toggle = (key: 'locationIds' | 'skillIds', id: string) =>
     setV((s) => ({ ...s, [key]: (s[key] ?? []).includes(id) ? (s[key] ?? []).filter((x) => x !== id) : [...(s[key] ?? []), id] }));
   const filteredSkills = skills.filter((s) => s.name.toLowerCase().includes(skillFilter.toLowerCase())).slice(0, 80);
@@ -432,7 +456,9 @@ function ListingForm({
     <div className="space-y-6">
       <PageTitle
         title={sub ? (v.title || 'Listing') : 'New listing'}
-        description={locked ? 'This listing is with DharamAiTech or live, so it cannot be edited. Copy it to make changes.' : 'Save as often as you like. Submitting checks everything at once.'}
+        description={sub?.status === 'approved' ? 'Approved and waiting for a staff member with publishing access.'
+          : sub?.status === 'rejected' ? 'Review the decision and create a corrected draft if you want to submit again.'
+          : locked ? 'View the job details as submitted.' : 'Save a draft and send it for review when the details are ready.'}
         action={sub && sub.status === 'published' ? <Badge variant="success">Published</Badge> : sub ? <Badge variant={STATUS_VARIANT[sub.status]}>{STATUS_LABEL[sub.status]}</Badge> : null}
       />
       {notice && <p role="status" className="rounded-md border border-border bg-card px-4 py-2.5 text-sm">{notice}</p>}
@@ -445,8 +471,19 @@ function ListingForm({
         </div>
       )}
       {sub?.reviewNotes && (sub.status === 'changes_requested' || sub.status === 'rejected') && (
-        <p className="rounded-md bg-secondary/60 px-4 py-3 text-sm"><strong>Reviewer’s note:</strong> {sub.reviewNotes}</p>
+        <p className="rounded-md bg-secondary/60 px-4 py-3 text-sm"><strong>{sub.reviewer ?? 'Staff reviewer'}</strong>
+          {sub.reviewedAt && ' · ' + formatDate(sub.reviewedAt)}<br />{sub.reviewNotes}</p>
       )}
+      {sub?.previousSubmissionId && <Link className="text-sm underline" to={`/employer/${companyId}/listings/${sub.previousSubmissionId}`}>View previous submission</Link>}
+      {sub?.status === 'rejected' && canCopy && <Button type="button" variant="outline" disabled={copy.isPending} onClick={() => copy.mutate()}>Create corrected draft</Button>}
+      {sub && <details className="rounded-md border p-3 text-sm"><summary>Review history</summary>
+        {history.isError ? <ErrorState error={history.error} onRetry={() => history.refetch()} />
+          : history.isPending ? <p role="status">Loading history…</p>
+            : history.data?.length ? <ul className="mt-2 space-y-1">{history.data.map((entry, index) => <li key={entry.createdAt + index}>
+              {formatDate(entry.createdAt)} · {entry.actor} · {entry.action.replace('submission.', '').replaceAll('_', ' ')}
+              {entry.note && <p>{entry.note}</p>}
+            </li>)}</ul> : <p className="mt-2">No review activity yet.</p>}
+      </details>}
 
       <form onSubmit={onSave} className="grid gap-6 lg:grid-cols-[1fr_20rem]" aria-describedby="form-help">
         <div className="space-y-6">
@@ -678,7 +715,7 @@ function ProfileForm({ companyId, company, canEdit }: { companyId: string; compa
 function VerificationForm({ companyId, company }: { companyId: string; company: CompanyProfile }) {
   const qc = useQueryClient();
   const [email, setEmail] = useState(company.verification.officialEmail ?? '');
-  const [site, setSite] = useState(company.website ?? '');
+  const [site, setSite] = useState(company.verification.requestedWebsite ?? company.website ?? '');
   const [notice, setNotice] = useState<string | null>(null);
   const request = useMutation({
     mutationFn: () => employerService.requestVerification(companyId, { officialEmail: email.trim(), website: site.trim() }),
@@ -686,8 +723,12 @@ function VerificationForm({ companyId, company }: { companyId: string; company: 
     onError: (err) => setNotice(err instanceof ApiRequestError ? err.message : 'The request could not be sent.'),
   });
   if (company.isVerified) return null;
+  if (company.verification.status === 'requested') return <Section title="Verify the company">
+    <p className="text-sm text-muted-foreground">Your identity check is waiting for a staff decision.</p>
+  </Section>;
   return (
     <Section title="Verify the company">
+      {company.verification.decisionNote && <p className="rounded-md bg-muted p-3 text-sm">Why the last request was rejected: {company.verification.decisionNote}</p>}
       <p className="text-sm text-muted-foreground">Use an email address on your company’s own domain. Personal mail providers are not accepted.</p>
       <Field label="Official company email" htmlFor="vf-email"><Input id="vf-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Company website" htmlFor="vf-site"><Input id="vf-site" type="url" placeholder="https://" value={site} onChange={(e) => setSite(e.target.value)} /></Field>

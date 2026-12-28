@@ -58,7 +58,7 @@ async function listingMetadataCheck(now: Date) {
 /**
  * Admin view of search readiness: indexing controls, sitemap sizes, expired listings kept out of the index, broken
  * application links, noindex articles, article metadata problems and slug redirects. Counts come straight from the
- * database; nothing is cached, so the sitemap "generated" time is the moment this was requested.
+ * database; sitemap timestamps reflect the current process cache generation, not request time.
  */
 export async function seoOverview(now = new Date()) {
   const [settings, sitemaps, expiredHidden, brokenCount, brokenSample, noindexArticles, redirects, articleMetadata, listingMetadata, liveCms] = await Promise.all([
@@ -84,7 +84,8 @@ export async function seoOverview(now = new Date()) {
     listingMetadata,
     indexing: { enabled: settings.indexingEnabled, landingMinJobs: settings.landingMinJobs },
     sitemaps,
-    sitemapsGeneratedAt: now.toISOString(),
+    sitemapsGeneratedAt: sitemaps.map(row => row.generatedAt).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null,
+    sitemapTotalUrls: sitemaps.reduce((total, row) => total + row.urls, 0),
     expiredListingsHidden: expiredHidden,
     brokenApplyLinks: {
       count: brokenCount,

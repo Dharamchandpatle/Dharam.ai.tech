@@ -71,7 +71,18 @@ export type HomeCmsSection = HomeCms['sections'][number];
 
 export const navigationCmsSchema = z.object({ items: z.array(z.object({
   ...link.shape, enabled: z.boolean(), device, children: z.array(link).max(8),
-}).strict()).max(12) }).strict();
+}).strict()).max(12) }).strict().superRefine(({ items }, ctx) => {
+  const destinations = new Map<string, string>();
+  items.forEach((item, index) => {
+    for (const [childIndex, entry] of [item, ...item.children].entries()) {
+      const key = entry.url.toLowerCase();
+      const path = childIndex === 0 ? ['items', index, 'url'] : ['items', index, 'children', childIndex - 1, 'url'];
+      const previous = destinations.get(key);
+      if (previous) ctx.addIssue({ code: 'custom', path, message: `This destination duplicates ${previous}.` });
+      else destinations.set(key, `${item.label || `item ${index + 1}`} ${childIndex === 0 ? '(parent)' : `child ${childIndex}`}`);
+    }
+  });
+});
 export type NavigationCms = z.output<typeof navigationCmsSchema>;
 export const footerCmsSchema = z.object({
   description: text(360), logo: mediaLinkSchema.nullable(), supportEmail: z.string().trim().email().max(254).nullable(),
@@ -144,8 +155,12 @@ const timezone = z.string().max(80).refine((value) => {
 }, 'Enter a valid IANA time zone');
 export const preferencesCmsSchema = z.object({
   timezone, pageSize: z.union([z.literal(10), z.literal(20), z.literal(50)]), defaultExpiryDays: z.number().int().min(1).max(365).nullable(),
+  firstGraduationYear: z.number().int().min(2000).max(2100).optional(),
+  lastGraduationYear: z.number().int().min(2000).max(2100).optional(),
   features: z.object({ newsletter: z.boolean(), promotions: z.boolean(), websiteAnalytics: z.boolean() }).strict(),
-}).strict();
+}).strict().refine((value) => (value.firstGraduationYear ?? 2000) <= (value.lastGraduationYear ?? 2100), {
+  path: ['lastGraduationYear'], message: 'The last graduation year must be on or after the first.',
+});
 export type PreferencesCms = z.output<typeof preferencesCmsSchema>;
 
 export const staticPageCmsSchema = z.object({
@@ -159,19 +174,34 @@ export const cmsKeySchema = z.enum(CMS_KEYS);
 export type CmsKey = z.output<typeof cmsKeySchema>;
 export const cmsDraftSchema = z.object({ version: z.number().int().nonnegative(), draft: z.unknown() }).strict();
 export const cmsActionSchema = z.object({
-  version: z.number().int().nonnegative(), action: z.enum(['review', 'approve', 'reopen', 'publish', 'archive', 'restore']),
+  version: z.number().int().nonnegative(), action: z.enum(['review', 'approve', 'reopen', 'reject', 'publish', 'archive', 'restore', 'schedule', 'cancel_schedule']),
   revisionId: objectIdSchema.optional(),
-}).strict();
+  scheduledAt: z.string().datetime({ offset: true }).optional(),
+  note: z.string().trim().min(5).max(500).optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.action === 'reopen' || value.action === 'reject') {
+    if (!value.note || value.note.trim().length < 5) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Add a review reason of at least 5 characters.' });
+  }
+  if (value.action === 'schedule' && !value.scheduledAt) ctx.addIssue({ code: 'custom', path: ['scheduledAt'], message: 'Choose a publication date and time.' });
+  if (value.action === 'restore' && !value.revisionId) ctx.addIssue({ code: 'custom', path: ['revisionId'], message: 'Choose a version to restore.' });
+});
 export type CmsAction = z.output<typeof cmsActionSchema>;
 export interface CmsDocument<T = unknown> {
   key: CmsKey;
-  state: 'draft' | 'review' | 'approved' | 'published' | 'archived';
+  state: 'draft' | 'review' | 'changes_requested' | 'approved' | 'rejected' | 'published' | 'archived';
   version: number;
   draft: T | null;
   live: T | null;
+  createdAt: string | null;
+  updatedAt: string | null;
   editedAt: string | null;
+  editedBy: { id: string; email: string } | null;
   publishedAt: string | null;
-  revisions: { id: string; at: string; action: 'publish' | 'archive' }[];
+  scheduledAt: string | null;
+  scheduleError: string | null;
+  reviewNote: string | null;
+  publishedVersion: number | null;
+  revisions: { id: string; at: string; action: 'publish' | 'archive'; value: T; editor: { id: string; email: string } | null; changedFields: string[] }[];
 }
 export interface CmsOverview {
   articles: { published: number; draft: number; scheduled: number; archived: number; waitingReview: number };

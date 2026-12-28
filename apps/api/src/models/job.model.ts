@@ -93,6 +93,8 @@ const jobSchema = new Schema(
     status: { type: String, enum: JOB_STATUSES, default: 'draft' },
     postedAt: { type: Date, default: null },
     lastDateToApply: { type: Date, default: null },
+    /** Staff-entered deadlines use the exact instant. Older listings retain calendar-day expiry. */
+    deadlineHasTime: { type: Boolean, default: false },
     isFeatured: { type: Boolean, default: false },
     isUrgent: { type: Boolean, default: false },
 

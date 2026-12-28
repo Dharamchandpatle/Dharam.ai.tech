@@ -1,4 +1,4 @@
-import { objectIdSchema } from '@jobsetu/shared';
+import { hasPermission, objectIdSchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { sendPaginated, sendSuccess } from '../utils/api-response';
@@ -14,12 +14,14 @@ const listQuery = z.object({
 const decisionBody = z.object({
   decision: z.enum(['approve', 'reject']),
   note: z.string().trim().max(1000).nullable().optional(),
+  requestedAt: z.string().datetime().nullable().optional(),
 });
 
 export const adminVerificationController = {
   async list(req: Request, res: Response) {
     const q = listQuery.parse(req.query);
-    const { items, pagination } = await adminReviewService.listCompanyVerifications(q.status, q.page, q.limit);
+    const { items, pagination } = await adminReviewService.listCompanyVerifications(q.status, q.page, q.limit,
+      hasPermission(res.locals.staff?.perms, 'company:manage'));
     res.setHeader('Cache-Control', 'no-store');
     sendPaginated(res, items, pagination);
   },
@@ -30,6 +32,7 @@ export const adminVerificationController = {
     const staff = res.locals.staff;
     if (!staff) throw ApiError.unauthorized();
     const ctx = { ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, requestId: res.locals.requestId ?? null };
-    sendSuccess(res, await adminReviewService.decideCompanyVerification(id, body.decision, body.note ?? null, { id: staff.id, email: staff.email, roleSlug: staff.roleSlug, perms: staff.perms }, ctx));
+    sendSuccess(res, await adminReviewService.decideCompanyVerification(id, body.decision, body.note ?? null,
+      { id: staff.id, email: staff.email, roleSlug: staff.roleSlug, perms: staff.perms }, ctx, body.requestedAt));
   },
 };

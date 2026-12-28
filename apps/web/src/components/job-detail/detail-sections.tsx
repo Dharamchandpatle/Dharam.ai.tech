@@ -8,7 +8,7 @@ import { ExternalLinkIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
-import { formatDate, formatExperience, formatSalary } from '@/lib/format';
+import { formatDate, formatJobDeadline, formatExperience, formatSalary } from '@/lib/format';
 import { paths } from '@/lib/routes';
 
 /** Shown in place of content the employer did not provide. Never a guess. */
@@ -213,7 +213,7 @@ export function JobDetailSections({ job }: { job: JobDetailDTO }) {
         <Facts
           rows={[
             ['Posted', formatDate(job.postedAt)],
-            ['Last date to apply', job.lastDateToApply ? formatDate(job.lastDateToApply) : 'No deadline stated by the employer'],
+            ['Last date to apply', job.lastDateToApply ? formatJobDeadline(job.lastDateToApply, job.deadlineHasTime) : 'No deadline stated by the employer'],
             ...(job.drive
               ? ([
                   ['Walk-in or drive date', job.drive.date ? formatDate(job.drive.date) : 'Not stated'],

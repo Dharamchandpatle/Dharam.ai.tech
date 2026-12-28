@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AdminPagination, AdminSearchField, AdminTable, humanize, MutationFeedback, QueryContent, useAdminFilters } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
+import { EmptyState } from '@/components/common/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/form-controls';
@@ -12,37 +13,56 @@ import { useAdminPerms } from '@/hooks/use-admin-perms';
 import type { AdminUser } from '@/services/admin.service';
 import { workspaceService as api } from '@/services/admin-workspace.service';
 
+type EmployerAccount = Omit<AdminUser, 'status'> & {
+  status: AdminUser['status'] | 'rejected';
+  companyName: string | null;
+  designation: string | null;
+  companies: { id: string; slug: string; name: string; role: string; verified: boolean }[];
+  reviewedAt: string | null;
+};
+
 export function EmployersPage() {
   const { params, page, setFilter } = useAdminFilters();
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';
   const { can } = useAdminPerms();
-  const list = useQuery({ queryKey: ['admin', 'employers', page, q, status], queryFn: () => api.list<AdminUser & { companyName: string | null }>('/employers', { page, q, status: status || undefined }) });
+  const verified = params.get('verified') ?? '';
+  const list = useQuery({ queryKey: ['admin', 'employers', page, q, status, verified], queryFn: () => api.list<EmployerAccount>('/employers', { page, q, status: status || undefined, verified: verified || undefined }) });
   return <>
-    <PageHeader title="Employers" description="Browse recruiter accounts and their current account status." />
+    <PageHeader title={status === 'pending' ? 'Employer applications' : 'Employers'}
+      description="Employer accounts give recruiters access to their company workspace. Company verification and approval to publish jobs each have a separate review." />
     <div className="mb-4 flex flex-wrap gap-3">
       <AdminSearchField label="Find an employer" query={q} onChange={(value) => setFilter('q', value)} />
       <Select className="w-auto" aria-label="Account status" value={status} onChange={(event) => setFilter('status', event.target.value)}>
         <option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option><option value="rejected">Rejected</option>
       </Select>
+      <Select className="w-auto" aria-label="Email verification" value={verified} onChange={(event) => setFilter('verified', event.target.value)}>
+        <option value="">All email states</option><option value="true">Verified email</option><option value="false">Unverified email</option>
+      </Select>
     </div>
-    <QueryContent query={list}>{list.data && <>
+    <QueryContent query={list}>{list.data && (list.data.items.length ? <>
       <AdminTable title="Employers" rows={list.data.items} columns={[
-        { name: 'Name', render: (row) => <>{row.name}<p className="break-all text-muted-foreground">{row.email}</p></> },
-        { name: 'Company', render: (row) => row.companyName ?? '—' }, { name: 'Status', render: (row) => row.status },
+        { name: 'Name', render: (row) => <>{row.name}<p className="break-all text-muted-foreground">{row.email}</p>{row.designation && <p>{row.designation}</p>}</> },
+        { name: 'Company membership', render: (row) => row.companies.length ? <ul className="space-y-1">{row.companies.map((company) =>
+          <li key={company.id}><Link className="underline" to={'/companies/' + company.slug}>{company.name}</Link> · {humanize(company.role)}
+            {company.verified && ' · Verified'}</li>)}</ul> : <><p>No current company membership</p>{row.companyName && <p className="text-muted-foreground">Entered at sign-up: {row.companyName}</p>}</> },
+        { name: 'Status', render: (row) => <>{humanize(row.status)}{row.reviewedAt && <p className="text-muted-foreground">Reviewed {formatDate(row.reviewedAt)}</p>}</> },
         { name: 'Email', render: (row) => row.emailVerified ? 'Verified' : 'Unverified' },
-        { name: 'Last sign-in', render: (row) => row.lastLoginAt ? formatDate(row.lastLoginAt) : '—' },
+        { name: 'Joined', render: (row) => formatDate(row.createdAt) },
+        { name: 'Last sign-in', render: (row) => <>{row.lastLoginAt ? formatDate(row.lastLoginAt) : 'Never'}{can('audit_log:read') &&
+          <p><Link to={'/admin/activity?kind=Employer&accountId=' + row.id} className="underline">View account activity</Link></p>}</> },
         { name: 'Actions', render: (row) => can('employer:manage') && <EmployerAction employer={row} /> },
       ]} /><AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />
-    </>}</QueryContent>
+    </> : <EmptyState title={status === 'pending' ? 'No pending employer applications' : 'No employers match these filters'}
+      description={status === 'pending' ? 'New employer accounts awaiting approval appear here.' : 'Try another account status or search term.'} />)}</QueryContent>
   </>;
 }
 
-function EmployerAction({ employer }: { employer: AdminUser }) {
+function EmployerAction({ employer }: { employer: EmployerAccount }) {
   const qc = useQueryClient();
   const [decision, setDecision] = useState<'active' | 'rejected' | 'suspended' | null>(null);
   const [reason, setReason] = useState('');
-  const labels = { active: employer.status === 'suspended' ? 'Reactivate' : 'Approve', rejected: 'Reject', suspended: 'Suspend' };
+  const labels = { active: employer.status === 'suspended' ? 'Reactivate' : employer.status === 'rejected' ? 'Approve after reconsideration' : 'Approve', rejected: 'Reject', suspended: 'Suspend' };
   const save = useMutation({ mutationFn: (status: keyof typeof labels) => api.write(`/employers/${employer.id}/status`, 'PATCH', { status, reason: reason.trim() || undefined }), onSuccess: async () => {
     setDecision(null);
     setReason('');

@@ -2,7 +2,7 @@ import { publicFetch } from '../../utils/public-fetch';
 import type { Types } from 'mongoose';
 import { logger } from '../../config/logger';
 import { Job } from '../../models';
-import { startOfTodayIST } from '../../repositories/job.repository';
+import { closingSoonJobFilter, deadlinePassedClauses } from '../../repositories/job.repository';
 import { assertSafeOutboundUrl, type Resolver } from '../../utils/outbound-url';
 import { applicationUrlKey } from './normalize';
 import { jobService } from '../job.service';
@@ -26,7 +26,7 @@ export async function publishScheduled(now = new Date()): Promise<number> {
     {
       status: { $in: ['draft', 'approved'] },
       publishAt: { $ne: null, $lte: now },
-      $or: [{ lastDateToApply: null }, { lastDateToApply: { $gte: startOfTodayIST(now) } }],
+      $nor: deadlinePassedClauses(now),
     },
     { $set: { status: 'published', postedAt: now, publishAt: null } },
   ).exec();
@@ -45,9 +45,7 @@ export async function archiveExpired(now = new Date()): Promise<number> {
 
 /** Live listings whose deadline falls within the next seven days. Used for the closing-soon view and the monitoring dashboard. */
 export async function closingSoonCount(now = new Date()): Promise<number> {
-  const from = startOfTodayIST(now);
-  const to = new Date(from.getTime() + 7 * DAY_MS);
-  return Job.countDocuments({ status: 'published', lastDateToApply: { $gte: from, $lt: to } });
+  return Job.countDocuments(closingSoonJobFilter(now));
 }
 
 export interface LinkCheckResult {
@@ -82,17 +80,18 @@ export async function defaultCheckLink(url: string, fetchImpl: typeof fetch = pu
       });
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location');
-        if (!location) return { ok: false, status: res.status };
+        if (!location) return { ok: false, status: res.status, inconclusive: true };
         current = new URL(location, current).toString();
         continue;
       }
-      if (res.status === 405 || res.status === 501) return { ok: false, status: res.status, inconclusive: true };
+      // Access controls, rate limits and server failures do not prove that an employer's application page is gone.
+      if ([401, 403, 405, 408, 429, 500, 501, 502, 503, 504].includes(res.status)) return { ok: false, status: res.status, inconclusive: true };
       return { ok: res.status < 400, status: res.status };
     }
-    return { ok: false, status: null };
+    return { ok: false, status: null, inconclusive: true };
   } catch {
-    // Refused addresses and network errors are both recorded as a failed check, never as a server error.
-    return { ok: false, status: null };
+    // DNS, TLS, timeout and network failures cannot distinguish a dead page from an automated-request block.
+    return { ok: false, status: null, inconclusive: true };
   }
 }
 

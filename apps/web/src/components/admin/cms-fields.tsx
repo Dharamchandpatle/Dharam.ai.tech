@@ -1,6 +1,6 @@
 import { BANNER_PLACEMENTS, BANNER_TYPES, CMS_DEVICES, CMS_INTERNAL_LINKS, HOME_COMPONENTS, HOME_JOB_COMPONENTS, cmsHttps, type BannerCms,
   SOCIAL_PLATFORMS, type SocialMediaCms, type SocialMediaLink, type BrandingCms, type CmsBanner, type FooterCms, type HomeCms, type HomeCmsSection, type NavigationCms, type PreferencesCms, type StaticPageCms } from '@jobsetu/shared';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { humanize } from '@/components/admin/admin-data';
 import { MediaPicker } from '@/components/admin/media-picker';
 import { HOME_HEADINGS } from '@/components/home/cms-home-sections';
@@ -84,8 +84,13 @@ function Actions({ up, down, remove }: { up?: () => void; down?: () => void; rem
 }
 
 function LinkList({ title, value, onChange, limit = 12 }: { title: string; value: LinkValue[]; onChange: Change<LinkValue[]>; limit?: number }) {
+  const [dragged, setDragged] = useState<number | null>(null);
   return <fieldset className="min-w-0 space-y-2 rounded-lg border p-3"><legend className="px-1 text-sm font-medium">{title}</legend>
-    {value.map((entry, index) => <div className="space-y-2 rounded-lg bg-muted/50 p-3" key={index}>
+    <p className="text-xs text-muted-foreground">Drag the handle to reorder, or use Move up and Move down.</p>
+    {value.map((entry, index) => <div className="space-y-2 rounded-lg bg-muted/50 p-3" key={index} onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => { event.preventDefault(); if (dragged !== null && dragged !== index) onChange(move(value, dragged, index)); setDragged(null); }}>
+      <button type="button" draggable aria-label={`Drag link ${index + 1} to reorder`} className="cursor-grab rounded border px-2 py-1 text-xs"
+        onDragStart={(event) => { setDragged(index); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); }} onDragEnd={() => setDragged(null)}>↕ Drag to reorder</button>
       <LinkFields title={`Link ${index + 1}`} value={entry} onChange={(updated) => onChange(updateAt(value, index, updated))} />
       <Actions up={index > 0 ? () => onChange(move(value, index, index - 1)) : undefined}
         down={index < value.length - 1 ? () => onChange(move(value, index, index + 1)) : undefined}
@@ -176,10 +181,16 @@ function ManualSlugs({ value, onChange }: { value: string[]; onChange: Change<st
 
 export function NavigationFields({ value, onChange }: { value: NavigationCms; onChange: Change<NavigationCms> }) {
   const items = value.items;
+  const [dragged, setDragged] = useState<number | null>(null);
   return <Section title="Primary navigation">
+    <p className="text-sm text-muted-foreground">Drag an item to reorder it. Move up and Move down also work with a keyboard. Dropdown links can be reordered inside each item.</p>
     {items.map((item, index) => {
       const change = (patch: Partial<typeof item>) => onChange({ items: updateAt(items, index, { ...item, ...patch }) });
-      return <details className="rounded-xl border p-3" key={index}><summary className="cursor-pointer text-sm font-semibold">{item.label || `Navigation item ${index + 1}`}</summary>
+      return <details className="rounded-xl border p-3" key={`${item.url}-${index}`} onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => { event.preventDefault(); if (dragged !== null && dragged !== index) onChange({ items: move(items, dragged, index) }); setDragged(null); }}>
+        <summary className="cursor-pointer text-sm font-semibold">{item.label || `Navigation item ${index + 1}`}</summary>
+        <button type="button" draggable aria-label={`Drag ${item.label || `navigation item ${index + 1}`} to reorder`} className="cursor-grab rounded border px-2 py-1 text-xs"
+          onDragStart={(event) => { setDragged(index); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); }} onDragEnd={() => setDragged(null)}>↕ Drag to reorder</button>
         <div className="mt-3 space-y-3">
           <LinkFields title="Navigation item" value={item} onChange={change} />
           <Choice title="Visibility" options={CMS_DEVICES} value={item.device} onChange={(device) => change({ device })} />
@@ -315,6 +326,14 @@ export function PreferencesFields({ value, onChange }: { value: PreferencesCms; 
       </Select></label>
       <label className={label}>Suggested job expiry (days)<Input type="number" min={1} max={365} value={value.defaultExpiryDays ?? ''}
         onChange={(event) => onChange({ ...value, defaultExpiryDays: event.target.value ? Number(event.target.value) : null })} /></label>
+      <label className={label}>First year in graduation batch picker<Input type="number" min={2000} max={2100}
+        placeholder="2000" value={value.firstGraduationYear ?? ''} onChange={(event) => onChange({
+          ...value, firstGraduationYear: event.target.value ? Number(event.target.value) : undefined,
+        })} /></label>
+      <label className={label}>Last year in graduation batch picker<Input type="number" min={2000} max={2100}
+        placeholder="2100" value={value.lastGraduationYear ?? ''} onChange={(event) => onChange({
+          ...value, lastGraduationYear: event.target.value ? Number(event.target.value) : undefined,
+        })} /></label>
       <label className={label}>Catalog currency<Input value="INR" readOnly /></label>
     </div>
     <Check title="Show newsletter signup" value={value.features.newsletter} onChange={(newsletter) => onChange({ ...value, features: { ...value.features, newsletter } })} />

@@ -9,7 +9,7 @@ export function detailJobFilter(slug: string): JobFilter {
   return { slug, status: { $in: ['published', 'expired', 'closed'] } };
 }
 
-/** Start of the current calendar day in IST. A job stays open through its last date. */
+/** Start of the current calendar day in IST. */
 export function startOfTodayIST(now = new Date()): Date {
   const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
   const ist = new Date(now.getTime() + IST_OFFSET_MS);
@@ -17,13 +17,25 @@ export function startOfTodayIST(now = new Date()): Date {
   return new Date(ist.getTime() - IST_OFFSET_MS);
 }
 
-/**
- * Base filter for anything shown publicly: published and not past its deadline.
- * `$not: { $lt }` matches both future deadlines and jobs without one, without an `$or`
- * (which would prevent combining with `$text`).
- */
+export function deadlinePassedClauses(now: Date): JobFilter[] {
+  return [
+    { lastDateToApply: { $lt: startOfTodayIST(now) } },
+    { deadlineHasTime: true, lastDateToApply: { $gte: startOfTodayIST(now), $lte: now } },
+  ];
+}
+
+export function jobDeadlinePassed(deadline: Date | null | undefined, exact: boolean | undefined, now = new Date()) {
+  return Boolean(deadline && (exact ? deadline <= now : deadline < startOfTodayIST(now)));
+}
+
+/** Open jobs, including those with no stated deadline. */
 export function publicJobFilter(now = new Date()): JobFilter {
-  return { status: 'published', lastDateToApply: { $not: { $lt: startOfTodayIST(now) } } };
+  return { status: 'published', $nor: deadlinePassedClauses(now) };
+}
+
+export function closingSoonJobFilter(now = new Date()): JobFilter {
+  const start = startOfTodayIST(now);
+  return { ...publicJobFilter(now), lastDateToApply: { $gte: start, $lt: new Date(start.getTime() + 7 * 86_400_000) } };
 }
 
 const LIST_POPULATE = [
@@ -139,7 +151,7 @@ export const jobRepository = {
   /** Marks jobs whose last date has passed as `expired`. Returns the number updated. */
   async expireOverdue(now = new Date()) {
     const res = await Job.updateMany(
-      { status: 'published', lastDateToApply: { $lt: startOfTodayIST(now) } },
+      { status: 'published', $or: deadlinePassedClauses(now) },
       { $set: { status: 'expired' } },
     ).exec();
     return res.modifiedCount;

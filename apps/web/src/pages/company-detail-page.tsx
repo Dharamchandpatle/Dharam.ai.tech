@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, NotFoundState } from '@/components/common/state
 import { DetailSkeleton } from '@/components/common/skeletons';
 import { JobCard, JobCardSkeleton } from '@/components/jobs/job-card';
 import { CompanyLogo } from '@/components/jobs/company-logo';
+import { CompanyCover } from '@/components/companies/company-cover';
 import { ResultsPager } from '@/components/jobs/results-pager';
 import { Breadcrumbs } from '@/components/layout/breadcrumbs';
 import { ExploreLinks } from '@/components/layout/explore-links';
@@ -98,7 +99,7 @@ export default function CompanyDetailPage() {
     <article className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6">
       <Breadcrumbs className="mb-6" items={[{ label: 'Companies', to: ROUTES.companies }, { label: c.name }]} />
       <Link className="mb-4 inline-block text-sm underline" to={'/report-job?type=companies&job=' + c.slug}>Report this company</Link>
-      {cover && <img className="mb-6 aspect-[4/1] w-full rounded-xl border border-border object-cover" src={cover} alt="" decoding="async" />}
+      <div className="mb-6"><CompanyCover url={c.coverUrl} /></div>
 
       <header className="flex flex-col gap-5 border-b border-border pb-8 sm:flex-row sm:items-start">
         <CompanyLogo name={c.name} logoUrl={c.logoUrl} size="lg" />

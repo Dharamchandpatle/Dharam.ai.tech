@@ -23,6 +23,7 @@ importRouter.post('/sources/:id/test', requirePermission('import:import'), valid
 importRouter.post('/sources/:id/run', requirePermission('import:import'), validate({ params: idParams }), adminImportController.runSource);
 
 importRouter.get('/runs', requirePermission('import:read'), adminImportController.listRuns);
+importRouter.post('/runs/:id/retry', requirePermission('import:import'), validate({ params: idParams }), adminImportController.retryRun);
 importRouter.get('/runs/:id/errors.csv', requirePermission('import:read'), validate({ params: idParams }), adminImportController.runErrors);
 
 importRouter.get('/staged', requirePermission('import:read'), adminImportController.listStaged);

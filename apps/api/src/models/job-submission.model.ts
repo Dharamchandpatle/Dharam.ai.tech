@@ -16,7 +16,7 @@ import { EMAIL_REGEX, baseSchemaOptions, emailField, urlField } from './plugins/
 
 /**
  * A job posted by an employer or the public, held for moderation.
- * On approval the service creates a `Job` and links it via `job`.
+ * Publication creates a `Job` and links it via `job` after a separate approval.
  */
 const jobSubmissionSchema = new Schema(
   {
@@ -76,9 +76,13 @@ const jobSubmissionSchema = new Schema(
       required: true,
     },
     status: { type: String, enum: SUBMISSION_STATUSES, default: 'draft' },
+    submittedAt: { type: Date, default: null },
     reviewedBy: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
     reviewedAt: { type: Date, default: null },
     reviewNotes: { type: String, trim: true, maxlength: 2000, default: null },
+    previousSubmission: { type: Schema.Types.ObjectId, ref: 'JobSubmission', default: null },
+    /** Snapshot of the reviewed fields before the submitter made corrections. Written by the review service. */
+    previousPayload: { type: Schema.Types.Mixed, default: null },
     job: { type: Schema.Types.ObjectId, ref: 'Job', default: null },
     /** SHA-256 of submitter IP, for abuse throttling without storing raw IPs. */
     ipHash: { type: String, select: false, default: null },

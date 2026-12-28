@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { seedDatabase } from '../src/db/seed';
 import { syncRbac } from '../src/db/rbac';
-import { Admin, AuditLog, Job, JobSubmission, Report, Role, Session, User } from '../src/models';
+import { Admin, AuditLog, Company, Job, JobSubmission, Report, Role, Session, User } from '../src/models';
 import { hashPassword } from '../src/utils/password';
 import { sanitizeForAudit } from '../src/services/audit.service';
 import { toCsv } from '../src/utils/csv';
@@ -172,7 +172,7 @@ describe('job lifecycle, granular actions and history', () => {
     const past = new Date(Date.now() - 10 * DAY_MS).toISOString();
     await as('super_admin').patch(`/jobs/${draftId}`, { lastDateToApply: past }).expect(200);
     const res = await as('super_admin').post(`/jobs/${draftId}/status`, { action: 'publish' }).expect(409);
-    expect(res.body.error.message).toMatch(/future before publishing/);
+    expect(res.body.error.message).toMatch(/deadline has passed/);
     await as('super_admin').patch(`/jobs/${draftId}`, { lastDateToApply: future() }).expect(200);
   });
 
@@ -243,7 +243,13 @@ describe('approval queue', () => {
   it('moderators can review the queue and approve a submission (submission:approve)', async () => {
     const pending = await as('moderator').get('/submissions').expect(200);
     expect(pending.body.data.map((s: { id: string }) => s.id)).toContain(submissionId);
-    await as('moderator').post(`/submissions/${submissionId}/decision`, { decision: 'approve', companyId: publishedCompanyId() }).expect(200);
+    const claimed = await as('moderator').post(`/submissions/${submissionId}/decision`, { decision: 'start_review' }).expect(200);
+    expect(claimed.body.data.status).toBe('under_review');
+    await as('moderator').post(`/submissions/${submissionId}/decision`, { decision: 'start_review' }).expect(409);
+    const approved = await as('moderator').post(`/submissions/${submissionId}/decision`, { decision: 'approve', companyId: publishedCompanyId() }).expect(200);
+    expect(approved.body.data).toMatchObject({ status: 'approved', jobId: null });
+    expect(await Job.countDocuments({ submission: submissionId })).toBe(0);
+    await as('moderator').post(`/submissions/${submissionId}/publish`, {}).expect(403);
   });
 
   it('a decision is final: deciding again is a conflict', async () => {
@@ -268,16 +274,28 @@ describe('approval queue', () => {
     });
     const id = String(other._id);
     await as('job_manager').post(`/submissions/${id}/decision`, { decision: 'reject', reason: 'x' }).expect(422);
-    await as('job_manager').post(`/submissions/${id}/decision`, { decision: 'request_changes', note: 'Add a salary range.' }).expect(200);
+    await as('job_manager').post(`/submissions/${id}/decision`, { decision: 'request_changes', note: 'x' }).expect(422);
+    await as('job_manager').post(`/submissions/${id}/decision`, { decision: 'request_changes', note: 'Add a salary range.' }).expect(409);
   });
 
   it('the approved submission became a live job that is linked back to it', async () => {
+    const attempts = await Promise.all([
+      as('admin').post(`/submissions/${submissionId}/publish`, {}),
+      as('admin').post(`/submissions/${submissionId}/publish`, {}),
+    ]);
+    expect(attempts.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await Job.countDocuments({ submission: submissionId })).toBe(1);
     const sub = await JobSubmission.findById(submissionId).lean<{ status: string; job: Types.ObjectId }>();
     expect(sub!.status).toBe('published');
     const job = await Job.findById(sub!.job).lean<{ status: string; source: string; submission: Types.ObjectId }>();
     expect(job!.status).toBe('published');
     expect(job!.source).toBe('submission');
     expect(String(job!.submission)).toBe(submissionId);
+    const detail = await as('moderator').get(`/submissions/${submissionId}`).expect(200);
+    expect(detail.body.data.history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'submission.approve', status: 'approved' }),
+      expect.objectContaining({ action: 'submission.publish', status: 'published' }),
+    ]));
   });
 });
 
@@ -297,6 +315,20 @@ describe('report triage', () => {
       reporter: { kind: 'Guest', id: null, email: 'worried.candidate@example.com' },
     });
     reportId = String(report._id);
+  });
+
+  it('keeps company reports out of content reports and resolves them without changing company verification', async () => {
+    const companyId = publishedCompanyId();
+    const before = await Company.findById(companyId).orFail();
+    const companyReport = await Report.create({ targetType: 'Company', target: companyId, reason: 'incorrect_details', reporter: { kind: 'Guest' } });
+    const content = await as('moderator').get('/reports?scope=content').expect(200);
+    expect(content.body.data.every((row: { targetType: string }) => row.targetType !== 'Company')).toBe(true);
+    const companies = await as('moderator').get('/reports?targetType=Company').expect(200);
+    expect(companies.body.data).toEqual([expect.objectContaining({ id: String(companyReport._id), targetType: 'Company' })]);
+    const endpoint = '/reports/' + companyReport._id;
+    await as('moderator').patch(endpoint, { status: 'resolved', resolutionNote: 'Checked the evidence against the company profile.' }).expect(200);
+    await as('moderator').patch(endpoint, { status: 'resolved', resolutionNote: 'Repeat decision' }).expect(409);
+    expect((await Company.findById(companyId).orFail()).isVerified).toBe(before.isVerified);
   });
 
   it('assigns moderators, retains internal notes and lists moderation totals', async () => {
@@ -458,9 +490,9 @@ describe('exports and analytics', () => {
   });
 
   it('the analytics CSV has a header row and one row per day', async () => {
-    const res = await as('analyst').get('/analytics/export.csv?from=2026-03-01&to=2026-03-03').expect(200);
+    const res = await as('analyst').get('/analytics/export.csv?from=2026-03-01&to=2026-03-03&compare=false').expect(200);
     const lines = res.text.trim().split('\r\n');
-    expect(lines[0]).toBe('date,jobs_published,registrations,views,apply_clicks');
+    expect(lines[0]).toBe('Period,Range start,Range end,Date,Time zone,Exported at (UTC),Jobs published,Job seeker registrations,Job detail views,Apply button clicks,External redirects issued,Application tracker entries added,Reports opened,Confirmed completed applications');
     expect(lines).toHaveLength(4);
   });
 });

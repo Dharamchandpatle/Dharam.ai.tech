@@ -50,6 +50,9 @@ export interface AiCompanyResult {
 type AiImportOptions = { enabled: boolean; configured: boolean; maxInputChars: number; seoEnabled: boolean };
 
 export const adminAiService = {
+  jobSeoOptions: () => api.read<{ available: boolean }>('/ai/jobs/seo/options'),
+  suggestJobSeo: (input: { title: string; company: string; description: string; jobId?: string }) =>
+    api.write<{ metaTitle: string | null; metaDescription: string | null }>('/ai/jobs/seo', 'POST', input),
   options: () => api.read<AiImportOptions>('/ai/jobs/options'),
   extract: (input: { text: string; sourceUrl?: string; companyId?: string; includeSeo?: boolean }) =>
     api.write<AiJobResult>('/ai/jobs/extract', 'POST', input),

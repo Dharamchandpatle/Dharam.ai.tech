@@ -6,6 +6,7 @@ import { buildPagination, skipFor } from '../utils/pagination';
 import { escapeRegex, slugify } from '../utils/strings';
 import { recordAudit } from './audit.service';
 import type { RequestContextLite, StaffActor } from './admin-jobs.service';
+import { withRequestLeases } from './request-lease.service';
 
 /**
  * Catalog management for categories, skills and locations. One lifecycle for all three:
@@ -59,8 +60,23 @@ async function uniqueSlug(entity: Entity, name: string, ignoreId?: string): Prom
 async function assertParentCategory(parent: string | null | undefined, selfId?: string) {
   if (!parent) return;
   if (selfId && parent === selfId) throw ApiError.badRequest('A category cannot be its own parent.');
-  const exists = await Category.findById(parent).select('_id').lean();
-  if (!exists) throw ApiError.badRequest('The parent category does not exist.');
+  const category = await Category.findById(parent).select('parent').lean();
+  if (!category) throw ApiError.badRequest('The parent category does not exist.');
+  if (category.parent || (selfId && await Category.exists({ parent: selfId }))) {
+    throw ApiError.conflict('Categories support one level of nesting. Choose a top-level parent and move any child categories first.');
+  }
+}
+
+function skillKeys(name: string, aliases: string[]) {
+  return [...new Set([name, ...aliases].map((value) => value.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean))];
+}
+
+async function assertSkillNames(keys: string[], ignoreId?: string) {
+  const patterns = keys.map((key) => new RegExp('^' + escapeRegex(key).replace(/ /g, '\\s+') + '$', 'i'));
+  const clash = await Skill.findOne({
+    ...(ignoreId && { _id: { $ne: ignoreId } }), $or: [{ name: { $in: patterns } }, { aliases: { $in: patterns } }],
+  }).select('name').lean();
+  if (clash) throw ApiError.conflict('A name or alias already belongs to ' + clash.name + '. Use the existing skill.');
 }
 
 async function audit(actor: StaffActor, action: string, entity: Entity, id: Types.ObjectId | string, changes: { before?: unknown; after?: unknown } | null, context?: RequestContextLite) {
@@ -78,9 +94,12 @@ export const adminCatalogService = {
     const filter: Record<string, unknown> = {};
     if (entity === 'location' && query.type) filter.type = query.type;
     if (query.deleted === 'true') filter.isDeleted = true;
+    if (query.active && entity !== 'location') filter.isActive = true;
     if (query.q) {
       const re = new RegExp(escapeRegex(query.q), 'i');
       filter.$or = [{ name: re }, { slug: re }];
+      if (entity === 'skill') (filter.$or as object[]).push({ aliases: re });
+      if (entity === 'location') (filter.$or as object[]).push({ state: re }, { country: re });
     }
     // Soft-deleted rows are hidden by the model unless the deleted view is requested.
     const options = { withDeleted: query.deleted === 'true' };
@@ -92,7 +111,7 @@ export const adminCatalogService = {
     const ids = rows.map((r) => r._id);
     const field = { category: '$category', skill: '$skills', location: '$locations' }[entity];
     const references = entity === 'skill' ? { $setUnion: [{ $ifNull: ['$skills', []] }, { $ifNull: ['$preferredSkills', []] }] } : field;
-    const usage = rows.length ? await Job.aggregate<{ _id: Types.ObjectId; total: number }>([
+    const usage = rows.length && !query.active ? await Job.aggregate<{ _id: Types.ObjectId; total: number }>([
       { $match: entity === 'skill' ? { $or: [{ skills: { $in: ids } }, { preferredSkills: { $in: ids } }] } : { [field.slice(1)]: { $in: ids } } },
       { $project: { references } },
       { $unwind: '$references' },
@@ -111,11 +130,16 @@ export const adminCatalogService = {
   },
 
   async create(entity: Entity, input: CategoryAdminInput | SkillAdminInput | LocationAdminInput, actor: StaffActor, context?: RequestContextLite) {
-    const slug = await uniqueSlug(entity, input.name);
-    if (entity === 'category') await assertParentCategory((input as CategoryAdminInput).parent ?? null);
-    const doc = await MODELS[entity].create({ ...input, slug });
-    await audit(actor, `${entity}.create`, entity, doc._id, { after: { name: doc.name, slug } }, context);
-    return this.get(entity, String(doc._id));
+    const skill = entity === 'skill' ? input as SkillAdminInput : null;
+    const keys = skill ? skillKeys(skill.name, skill.aliases ?? []) : [];
+    return withRequestLeases('catalog.write', entity === 'category' ? ['category-tree'] : keys, async () => {
+      const slug = await uniqueSlug(entity, input.name);
+      if (entity === 'category') await assertParentCategory((input as CategoryAdminInput).parent ?? null);
+      if (skill) await assertSkillNames(keys);
+      const doc = await MODELS[entity].create({ ...input, slug });
+      await audit(actor, `${entity}.create`, entity, doc._id, { after: { name: doc.name, slug } }, context);
+      return this.get(entity, String(doc._id));
+    }, 'A matching catalog change is in progress. Try again shortly.');
   },
 
   async update(entity: Entity, id: string, input: Partial<CategoryAdminInput & SkillAdminInput & LocationAdminInput>, actor: StaffActor, context?: RequestContextLite) {
@@ -129,7 +153,6 @@ export const adminCatalogService = {
       const slug = await uniqueSlug(entity, input.name, id);
       doc.set('slug', slug);
     }
-    if (entity === 'category' && 'parent' in input) await assertParentCategory((input as CategoryAdminInput).parent ?? null, id);
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(input)) {
@@ -140,7 +163,13 @@ export const adminCatalogService = {
       doc.set(key, value);
     }
     if (Object.keys(after).length === 0) return this.get(entity, id);
-    await doc.save();
+    const keys = entity === 'skill' && ('name' in after || 'aliases' in after)
+      ? skillKeys(doc.name, doc.get('aliases') ?? []) : [];
+    await withRequestLeases('catalog.write', entity === 'category' && 'parent' in after ? ['category-tree'] : keys, async () => {
+      if (entity === 'category' && 'parent' in after) await assertParentCategory(input.parent, id);
+      if (keys.length) await assertSkillNames(keys, id);
+      await doc.save();
+    }, 'A matching catalog change is in progress. Try again shortly.');
     await audit(actor, `${entity}.update`, entity, doc._id, { before, after }, context);
     return this.get(entity, id);
   },
@@ -167,7 +196,11 @@ export const adminCatalogService = {
     // The slug may have been reused by a new record since deletion. Restoring must not create a duplicate.
     const clash = await Model.findOne({ slug: doc.slug }).select('_id').lean();
     if (clash) throw ApiError.conflict(`Cannot restore: another active ${entity} now uses the slug “${doc.slug}”. Rename one of them first.`);
-    await doc.restore();
+    const keys = entity === 'skill' ? skillKeys(doc.name, doc.get('aliases') ?? []) : [];
+    await withRequestLeases('catalog.write', keys, async () => {
+      if (keys.length) await assertSkillNames(keys, id);
+      await doc.restore();
+    }, 'A matching catalog change is in progress. Try again shortly.');
     await audit(actor, `${entity}.restore`, entity, doc._id, { after: { name: doc.name } }, context);
     return this.get(entity, id);
   },

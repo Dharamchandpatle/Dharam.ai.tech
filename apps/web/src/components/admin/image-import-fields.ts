@@ -82,7 +82,7 @@ export function imageJobProposal(item: AiImportItem, recruitment = false) {
     || /[\d०-९]\s*(?:am|pm|बजे)|[\d०-९]:[\d०-९]/iu.test(deadlineText));
   if (unresolvedTime) values.deadline = '';
   if (!values.deadline) values.deadlineTime = '';
-  values.batches = list(item, 'batches').join(', ');
+  values.batches = list(item, 'batches').map(String);
   values.educationLevels = list(item, 'educationLevels');
   if (values.period && values.currency) values.discloseSalary = Boolean(values.salaryMin || values.salaryMax);
   else {

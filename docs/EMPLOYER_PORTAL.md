@@ -6,16 +6,14 @@ Employer accounts are separate from job-seeker accounts. They register at `/empl
 
 ## Rules that the code enforces
 
-1. **No direct publishing.** Every employer listing goes through review. A reviewer approves it, and only then does it
-   become a live `Job`. Nothing else publishes a submission.
+1. **Staff publication.** Every employer listing goes through review. Staff approve the submission, and then a staff member with publishing access can make it a live `Job`.
 2. **Verified email first.** An employer must verify their email before creating a company, inviting a teammate, or
    sending a listing for review. Signing in is allowed while unverified.
 3. **Tenant isolation.** Every route under `/api/v1/employer/companies/:companyId` checks membership of that company
    first. A company the caller does not belong to returns the same 404 as a company that does not exist. Submissions,
    dashboards, activity and team lists are always filtered by company.
 4. **Company roles.** Permissions apply only inside the company the person belongs to (see the matrix below).
-5. **Live listings are not edited in place.** To change a live listing, the employer duplicates it, edits the copy and
-   sends the copy for review. The original is closed when the copy is approved.
+5. **Changes to live listings.** Employers duplicate the listing, edit the copy and send it for review. Pausing or closing the original uses the separate listing action.
 6. **Every change is audited.** Company activity and submission activity come from the audit log, filtered by company.
 
 ## Company roles
@@ -42,16 +40,16 @@ Statuses (`SUBMISSION_STATUSES`):
 - `submitted`: sent to review. Locked for the employer.
 - `under_review`: a reviewer has started. Locked.
 - `changes_requested`: the reviewer asked for changes. Editable again. The note is shown to the employer.
-- `approved`: approved; the listing is being created. Visible only in the audit trail.
+- `approved`: waiting for a staff member with publishing access. The listing remains private.
 - `published`: a live `Job` exists and is linked to this submission.
-- `rejected`: refused, with a reason. Locked.
+- `rejected`: refused with a recorded reason. The original is kept. A corrected copy can be submitted as a new draft.
 - `expired`: reserved in the schema. It is **not yet set automatically** when a linked job expires; the dashboard
   reports expired listings from the job record instead.
 
 Transitions:
 
 ```
-draft ──submit──▶ submitted ──(admin)──▶ approved ──▶ published
+draft ──submit──▶ submitted ──(review)──▶ approved ──(publish)──▶ published
   ▲                  │  │
   │                  │  └──(admin reject)──▶ rejected
   │                  └──(admin request changes)──▶ changes_requested ──submit──▶ submitted

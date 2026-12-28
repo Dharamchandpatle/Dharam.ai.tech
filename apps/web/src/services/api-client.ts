@@ -84,6 +84,16 @@ function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+/** File responses bypass JSON parsing but still use the shared session refresh. */
+export async function apiDownload(path: string, query: Record<string, QueryValue>): Promise<Response> {
+  const params = toSearchParams(query).toString();
+  const url = `${API_BASE}${path}${params ? `?${params}` : ''}`;
+  const request = () => fetch(url, { credentials: 'include' });
+  const response = await request();
+  if (response.status === 401 && await refreshSession()) return request();
+  return response;
+}
+
 interface MultipartOptions {
   idempotencyKey: string;
   signal: AbortSignal;

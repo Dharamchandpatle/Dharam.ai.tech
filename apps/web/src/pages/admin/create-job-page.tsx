@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminJobCreateSchema, EXPERIENCE_LEVELS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, type AdminJobCreateOutput, type AdminJobStatusInput, type JobStatus } from '@jobsetu/shared';
+import { adminJobCreateSchema, EXPERIENCE_LEVELS, EXPERIENCE_LEVEL_LABELS, JOB_SECTORS, JOB_TRANSITIONS, JOB_TYPES, WORK_MODES, type AdminJobCreateOutput, type AdminJobStatusInput, type JobStatus } from '@jobsetu/shared';
 import { ExternalLinkIcon, SparklesIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -7,8 +7,11 @@ import { humanize, MutationFeedback } from '@/components/admin/admin-data';
 import { PageHeader } from '@/components/admin/admin-shell';
 import { AiJobImportPanel } from '@/components/admin/ai-job-import-panel';
 import type { imageJobProposal } from '@/components/admin/image-import-fields';
-import { ImportRecordSheet, type ImportRecord } from '@/components/admin/import-record-sheet';
-import { JobCatalogPicker, type JobCatalog, type JobCatalogChoice } from '@/components/admin/job-catalog-picker';
+import { ImportRecordSheet, recordKinds, type ImportRecord } from '@/components/admin/import-record-sheet';
+import { JobCatalogPicker, catalogFields, catalogGrants, selectedCatalogLabels, type JobCatalog, type JobCatalogChoice } from '@/components/admin/job-catalog-picker';
+import { JobDeadlineFields, jobDeadlineUtc } from '@/components/admin/job-deadline-fields';
+import { GraduationBatchPicker } from '@/components/admin/graduation-batch-picker';
+import { JobSeoFields } from '@/components/admin/job-seo-fields';
 import { JobDetailFields, jobDetailFields } from '@/components/admin/job-detail-fields';
 import { fieldsToFormData, importerFields, initialJobFields, jobFieldLabels, jobFieldNames, readJobFields, type FieldState, type JobField, type JobFields } from '@/components/admin/job-form-draft';
 import { useAdminToast } from '@/components/admin/admin-toast';
@@ -37,8 +40,6 @@ interface Conflict { field: JobField; current: JobFields[JobField]; proposed: Jo
 const noteLabels: Record<FieldState, string> = {
   extracted: 'Source-supported', inferred: 'Suggested · requires review', review: 'Requires review', missing: 'Missing required information', manual: 'Manually edited',
 };
-const catalogFields = { companies: 'companyId', categories: 'categoryId', locations: 'locationIds', skills: 'skillIds' } as const;
-const catalogGrants = { companies: 'company:read', categories: 'category:read', locations: 'location:read', skills: 'skill:read' };
 const sameValue = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const populated = (value: JobFields[JobField]) => Array.isArray(value) ? value.length > 0 : typeof value === 'boolean' ? value : Boolean(value.trim());
 
@@ -48,19 +49,19 @@ function jobPayload(data: FormData, timing: Timing, schedule: string) {
   const publishAt = timing === 'schedule' && schedule ? schedule + ':00+05:30' : null;
   const applyUrl = value('applyUrl') || null;
   const applyEmail = value('applyEmail') || null;
-  const deadline = value('deadline');
-  const deadlineTime = value('deadlineTime');
-  if (!deadline && deadlineTime) throw new Error('Choose an application deadline date for the selected time.');
-  const deadlineClock = deadlineTime.length === 5 ? deadlineTime + ':00' : deadlineTime || '23:59:59.999';
+  const deadline = jobDeadlineUtc(value('deadline'), value('deadlineTime'));
   if ((publishNow || timing === 'schedule') && !applyUrl && !applyEmail) throw new Error('Add an application URL or email before publishing.');
   if (timing === 'schedule' && (!publishAt || !Number.isFinite(Date.parse(publishAt)) || Date.parse(publishAt) <= Date.now())) {
     throw new Error('Choose a future publishing time.');
+  }
+  if (deadline && (publishNow || publishAt) && Date.parse(deadline) <= (publishAt ? Date.parse(publishAt) : Date.now())) {
+    throw new Error('The deadline must be after publication. Set a later deadline, clear it, or save as a draft.');
   }
   return {
     title: value('title'), companyId: value('companyId'), description: value('description'),
     jobType: value('jobType'), sector: value('sector') || undefined, experienceLevel: value('experienceLevel'), workMode: value('workMode'),
     categoryId: value('categoryId') || null, locationIds: data.getAll('locationIds').map(String), skillIds: data.getAll('skillIds').map(String),
-    applyUrl, applyEmail, lastDateToApply: deadline ? deadline + 'T' + deadlineClock + '+05:30' : null,
+    applyUrl, applyEmail, lastDateToApply: deadline,
     publishAt, publishNow, ...jobDetailFields(data),
   };
 }
@@ -96,7 +97,7 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
   const [notes, setNotes] = useState<Partial<Record<JobField, FieldState>>>(imageReview?.proposal.notes ?? {});
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [record, setRecord] = useState<ImportRecord | null>(null);
-  const [added, setAdded] = useState<Partial<Record<JobCatalog, JobCatalogChoice[]>>>({});
+  const [known, setKnown] = useState<Partial<Record<JobCatalog, JobCatalogChoice[]>>>({});
   const [preview, setPreview] = useState<{ fields: JobFields; companyName: string; locations: string[]; skills: string[] } | null>(null);
   const [schedule, setSchedule] = useState('');
   const [scheduling, setScheduling] = useState(false);
@@ -214,26 +215,31 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
     const current = values[field];
     if (Array.isArray(current)) Object.assign(values, { [field]: [...new Set([...current, row.id])] });
     else Object.assign(values, { [field]: row.id });
-    setAdded((prior) => ({ ...prior, [entity]: [...(prior[entity] ?? []).filter((entry) => entry.id !== row.id), row] }));
+    rememberRecords(entity, [row]);
     markManual(field, values[field]);
     replaceFields(values);
+  }
+
+  function rememberRecords(entity: JobCatalog, records: JobCatalogChoice[]) {
+    setKnown((prior) => ({ ...prior, [entity]: [...new Map([...(prior[entity] ?? []), ...records].map((row) => [row.id, row])).values()] }));
+  }
+
+  function catalogSelection(entity: JobCatalog, ids: string[], records: JobCatalogChoice[]) {
+    rememberRecords(entity, records);
+    markManual(catalogFields[entity], entity === 'locations' || entity === 'skills' ? ids : ids[0] ?? '');
   }
 
   function choices(entity: JobCatalog): JobCatalogChoice[] {
     const matches = result?.matches;
     const suggestions = entity === 'companies' ? matches?.company.candidates : entity === 'categories' ? matches?.category.candidates
       : entity === 'skills' ? matches?.skills.flatMap((entry) => entry.candidates) : matches?.locations.flatMap((entry) => entry.candidates);
-    return [...(suggestions ?? []), ...(imageReview?.proposal.suggestions[entity] ?? []), ...(added[entity] ?? [])];
+    return [...(suggestions ?? []), ...(imageReview?.proposal.suggestions[entity] ?? []), ...(known[entity] ?? [])];
   }
 
   function showPreview() {
-    const select = form.current?.elements.namedItem('companyId');
     const fields = snapshot();
-    const companyName = select instanceof HTMLSelectElement && select.value ? select.selectedOptions[0]?.textContent : '';
-    const labels = (name: string) => {
-      const select = form.current?.elements.namedItem(name);
-      return select instanceof HTMLSelectElement ? Array.from(select.selectedOptions, (option) => option.textContent?.trim() ?? '') : [];
-    };
+    const labels = (name: string) => selectedCatalogLabels(form.current, name);
+    const companyName = labels('companyId')[0];
     setPreview({ fields, companyName: companyName?.trim() || choices('companies').find((row) => row.id === fields.companyId)?.name || '',
       locations: labels('locationIds'), skills: labels('skillIds') });
   }
@@ -274,7 +280,8 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
       {!saved && <form ref={form} key={editor.revision} className="space-y-5" onChange={(event) => {
         const target: EventTarget = event.target;
         if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
-          && jobFieldNames.includes(target.name as JobField)) markManual(target.name as JobField);
+          && jobFieldNames.includes(target.name as JobField)
+          && !['deadline', 'deadlineTime', 'companyId', 'metaTitle', 'metaDescription', 'socialImage'].includes(target.name)) markManual(target.name as JobField);
       }} onSubmit={(event) => {
         event.preventDefault();
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -294,7 +301,9 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
             <div className="grid items-end gap-4 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1.5 text-sm font-medium">Job title<Input name="title" required minLength={3} maxLength={150} defaultValue={editor.values.title} /></label>
               <JobCatalogPicker entity="companies" label="Company" name="companyId" required initial={editor.values.companyId}
-                lookup={can(catalogGrants.companies)} suggestions={choices('companies')} />
+                lookup={can(catalogGrants.companies)} suggestions={choices('companies')}
+                onSelect={(ids, records) => catalogSelection('companies', ids, records)}
+                onCreate={can(recordKinds.companies.permission) ? setRecord : undefined} />
             </div>
             <div className="grid gap-1.5 text-sm font-medium">
               <label htmlFor={hintId + 'job-description'}>Description</label>
@@ -304,15 +313,19 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
             <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <JobOption label="Job type" name="jobType" initial={editor.values.jobType} options={JOB_TYPES} />
               <JobOption label="Work mode" name="workMode" initial={editor.values.workMode} options={WORK_MODES} />
-              <JobOption label="Experience" name="experienceLevel" initial={editor.values.experienceLevel} options={EXPERIENCE_LEVELS} />
+              <JobOption label="Experience level" name="experienceLevel" initial={editor.values.experienceLevel} options={EXPERIENCE_LEVELS} labels={EXPERIENCE_LEVEL_LABELS} />
               <JobOption label="Sector" name="sector" initial={editor.values.sector} options={JOB_SECTORS} />
             </div>
             <div className="grid min-w-0 gap-4 sm:grid-cols-3">
               {([['categories', 'Category'], ['locations', 'Locations'], ['skills', 'Skills']] as const).map(([entity, label]) =>
-                (can(catalogGrants[entity]) || choices(entity).length > 0) && <JobCatalogPicker key={entity} entity={entity} label={label}
+                (can(catalogGrants[entity]) || can(recordKinds[entity].permission) || choices(entity).length > 0 || populated(editor.values[catalogFields[entity]])) &&
+                  <JobCatalogPicker key={entity} entity={entity} label={label}
                   name={catalogFields[entity]} multiple={entity !== 'categories'} initial={editor.values[catalogFields[entity]]}
-                  lookup={can(catalogGrants[entity])} suggestions={choices(entity)} />)}
+                  lookup={can(catalogGrants[entity])} suggestions={choices(entity)}
+                  onSelect={(ids, records) => catalogSelection(entity, ids, records)}
+                  onCreate={can(recordKinds[entity].permission) ? setRecord : undefined} />)}
             </div>
+            <GraduationBatchPicker initial={editor.values.batches.map(Number)} onEdit={(values) => markManual('batches', values)} />
             {!!imageReview?.missingRecords?.length && <div className="flex flex-wrap gap-2">
               {imageReview.missingRecords.map((entry) => <Button key={entry.entity + entry.name} type="button" size="sm" variant="outline"
                 onClick={() => setRecord(entry)}>Add {entry.name}</Button>)}
@@ -320,13 +333,14 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-medium">Application URL<Input name="applyUrl" type="url" placeholder="https://…" defaultValue={editor.values.applyUrl} /></label>
               <label className="grid gap-1.5 text-sm font-medium">Application email<Input name="applyEmail" type="email" defaultValue={editor.values.applyEmail} /></label>
-              <label className="grid gap-1.5 text-sm font-medium">Application deadline (IST)<Input name="deadline" type="date" defaultValue={dateValue} /></label>
-              <label className="grid gap-1.5 text-sm font-medium">Application deadline time (IST, optional)
-                <Input name="deadlineTime" type="time" step="0.001" defaultValue={editor.values.deadlineTime} />
-              </label>
             </div>
-            <JobDetailFields detail={jobDetailFields(fieldsToFormData(editor.values))} recruitment={imageReview?.recruitment}
-              onMediaChange={(value) => markManual('socialImage', value ?? '')} />
+            <JobDeadlineFields initialDate={dateValue} initialTime={editor.values.deadlineTime} onEdit={(field, value) => {
+              manual.current.add('deadline');
+              manual.current.add('deadlineTime');
+              markManual(field, value);
+            }} />
+            <JobDetailFields detail={jobDetailFields(fieldsToFormData(editor.values))} recruitment={imageReview?.recruitment} />
+            <JobSeoFields detail={jobDetailFields(fieldsToFormData(editor.values))} onEdit={markManual} />
           </fieldset>
         </Card>
         <Card className="space-y-4 p-4 sm:p-6">
@@ -413,11 +427,11 @@ export default function CreateJobPage({ smartImport = false, imageReview }: { sm
   </>;
 }
 
-function JobOption({ label, name, initial, options }: { label: string; name: string; initial: string; options: readonly string[] }) {
+function JobOption({ label, name, initial, options, labels }: { label: string; name: string; initial: string; options: readonly string[]; labels?: Record<string, string> }) {
   return <label className="grid min-w-0 gap-1.5 text-sm font-medium">{label}
     <Select name={name} defaultValue={initial} aria-label={label} required={name !== 'sector'}>
       <option value="">{name === 'sector' ? 'Use platform default' : 'Choose an option'}</option>
-      {options.map((option) => <option key={option} value={option}>{humanize(option)}</option>)}
+      {options.map((option) => <option key={option} value={option}>{labels?.[option] ?? humanize(option)}</option>)}
     </Select>
   </label>;
 }

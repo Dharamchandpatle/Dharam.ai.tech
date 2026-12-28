@@ -57,6 +57,13 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+export function formatJobDeadline(iso: string, exact = false): string {
+  return new Date(iso).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric',
+    ...(exact ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } : {}),
+  });
+}
+
 export function formatCount(n: number): string {
   return inr.format(n);
 }

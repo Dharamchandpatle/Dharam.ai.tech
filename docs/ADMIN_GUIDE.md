@@ -59,10 +59,11 @@ Employers submit listings for review (`docs/EMPLOYER_GUIDE.md`). Each submission
 
 1. **Submitted**: waiting for review. Requires `submission:read`.
 2. **Changes requested**: the reviewer writes a reason; the employer receives it by email and can resubmit. A reason is required.
-3. **Approved**: a live job is created, linked back to the submission, and the employer is notified. Requires `submission:approve`.
-4. **Rejected**: a written reason is required and emailed to the employer. The submission is closed to edits.
+3. **Approved**: the submission is ready for publication and stays private. Requires `submission:approve`.
+4. **Published**: a publisher with `job:publish` creates and links the public job through a separate action. The employer is notified.
+5. **Rejected**: a written reason is required and emailed to the employer. The employer can create a linked corrected draft.
 
-A decision is final. Deciding a submission a second time is refused with a conflict. A submission with no company cannot be approved until a company is attached.
+Repeated or incompatible decisions return a conflict. A submission with no company needs a company selected during approval. See [Admin workflow guide](ADMIN_WORKFLOW_GUIDE.md#job-submissions).
 
 ### 3.4 Reports
 Public reports of listings (`report:read`). Each report is triaged:
@@ -83,7 +84,10 @@ Verification is a staff decision. A company is verified only when a reviewer rec
 ### 3.7 Categories, skills and locations
 Reference lists used by filters and job forms (`category`, `skill`, `location` resources). Deleting an item is refused while jobs still use it (draft, pending review, published or expired jobs), and the message names the number of jobs to move first.
 
-### 3.8 Articles (CMS)
+### 3.8 Website content and navigation
+Homepage, primary navigation, footer, branding, social settings, banners and static pages use versioned `CmsEntry` documents under **Content management**. Drafts stay private; publication updates the live snapshot after review and validation. Navigation preview, ordering, media references, previous versions and scheduling are documented in [`CMS_PUBLISHING_GUIDE.md`](CMS_PUBLISHING_GUIDE.md). The media library is at `/admin/content/media`.
+
+### 3.9 Articles (CMS)
 Hiring news, recruitment drives, government notices and career guidance (`article:*`).
 
 - **Create and edit** (`article:create`, `article:update`): title, summary, category, tags, body text, a featured image address, and SEO fields. The body is plain text: paragraphs separated by a blank line. HTML is not rendered.
@@ -91,12 +95,12 @@ Hiring news, recruitment drives, government notices and career guidance (`articl
 - **Unpublish** returns an article to draft. **Archive** removes it from the site but keeps it in the list. **Delete** is a soft delete.
 - **SEO**: an SEO title and meta description, a *keep out of search* switch, and an optional preferred address for copies published elsewhere.
 
-There is no revision history in the console yet. The audit log records each change.
+Published revisions can be viewed and restored as a new draft. The audit log records content edits and decisions.
 
-### 3.9 SEO
+### 3.10 SEO
 Read-only overview (`setting:read`): indexing state, sitemap counts, expired listings kept out of search, noindex articles, slug redirects, articles missing a description, duplicate article titles, and broken application links. The indexing switch and the landing-page threshold are system settings (`seo.indexing_enabled`, `seo.landing_min_jobs`) and are changed through the settings API by a super admin. See `docs/SEO.md`.
 
-### 3.10 Imports
+### 3.11 Imports
 Feeds from partner sources and CSV or Excel uploads (`import:*`). The pipeline is:
 
 1. **Fetch** the feed (https only; private and internal addresses refused).
@@ -107,18 +111,18 @@ Feeds from partner sources and CSV or Excel uploads (`import:*`). The pipeline i
 
 Import runs and their errors are downloadable as CSV. The CSV export neutralises spreadsheet formulas.
 
-### 3.11 Notifications and campaigns
+### 3.12 Notifications and campaigns
 Delivery logs record queued and sent messages and failures. Alerts and deadline reminders are sent by the in-process scheduler (`ALERT_DISPATCH_INTERVAL_MINUTES`). Check the delivery log when a job seeker reports a missing alert.
 
-### 3.12 Users and employers (People)
+### 3.13 Users and employers (People)
 - **Job seekers and employers** (`user:*`, `employer:*`): view accounts, suspend and reactivate them. Suspension ends their sessions. Suspended accounts cannot sign in, and their existing access tokens stop working at the next request.
 - **Staff** (super admin only): create, change roles, suspend.
 - **Role matrix** (super admin only): the permissions of each role. The super admin role and the wildcard permission cannot be edited here. A manager cannot grant a permission it does not hold.
 
-### 3.13 Audit log
+### 3.14 Audit log
 Read-only (`audit_log:read`). Filter by resource and actor. Each entry shows the action, the record, the actor, the time, and the changed fields. Sensitive values such as passwords and tokens are redacted before storage.
 
-### 3.14 Settings
+### 3.15 Settings
 Site-wide switches (`setting:read` to view, `setting:configure` to change): the announcement banner, community links, public submissions on or off, and the SEO switches. Only a super admin can change settings.
 
 ---
@@ -127,7 +131,7 @@ Site-wide switches (`setting:read` to view, `setting:configure` to change): the 
 
 | Item | Who creates it | Who approves | Result when approved |
 |---|---|---|---|
-| Employer listing | Employer (submission) | Moderator or Job Manager (`submission:approve`) | Live job, linked to the submission |
+| Employer listing | Employer (submission) | Reviewer (`submission:approve`), then publisher (`job:publish`) | Private approval, then live job linked to the submission |
 | Imported listing | Import pipeline (staged) | Job Manager or Admin (`import:approve`) | Live job, with source attribution |
 | Admin-created listing | Job Manager or Admin (`job:create`) | Publish is a separate step (`job:publish`) | Live job |
 | Article | Editor (`article:create`) | Admin or Super Admin (`article:publish`) | Visible on the site at the publish time |

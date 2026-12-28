@@ -31,7 +31,7 @@ export const companyController = {
 
   async detail(_req: Request, res: Response) {
     const { slug } = validatedParams(res, slugParams);
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.setHeader('Cache-Control', 'public, no-cache');
     sendSuccess(res, await companyService.detail(slug));
   },
 

@@ -34,6 +34,12 @@ function staffOf(res: Response) {
 const TEMPLATE_HEADERS = ['sourceIdentifier', 'title', 'companyName', 'description', 'city', 'state', 'jobType', 'workMode', 'experienceLevel', 'salaryMin', 'salaryMax', 'salaryUnit', 'skills', 'applyUrl', 'applyEmail', 'deadline', 'qualifications', 'batch', 'openings'];
 const TEMPLATE_SAMPLE = ['JOB-2026-001', 'Junior Data Analyst', 'Example Analytics Pvt Ltd', 'Analyse weekly operational data and prepare reports for the operations team.', 'Bengaluru', 'Karnataka', 'Full time', 'Onsite', '0-2 years', '30000', '', 'per month', 'Excel; SQL', 'https://careers.example.com/jobs/001', '', '2099-12-31', 'Graduate in any discipline', '2026', '2'];
 
+function safeHealth(value: Record<string, unknown> | undefined) {
+  if (!value) return null;
+  return { state: value.state, lastRunAt: value.lastRunAt, lastSuccessAt: value.lastSuccessAt, consecutiveFailures: value.consecutiveFailures,
+    reliability: value.reliability, lastError: value.state === 'failing' ? 'The last source sync failed. Check source access and mapping, then retry.' : null };
+}
+
 function sourceDto(s: Record<string, unknown> & { _id: unknown; health?: Record<string, unknown>; window?: Record<string, unknown> }) {
   return {
     id: String(s._id),
@@ -52,7 +58,7 @@ function sourceDto(s: Record<string, unknown> & { _id: unknown; health?: Record<
     fieldMap: s.fieldMap,
     defaults: s.defaults,
     nextRunAt: s.nextRunAt,
-    health: s.health,
+    health: safeHealth(s.health),
   };
 }
 
@@ -124,7 +130,23 @@ export const adminImportController = {
   async runSource(req: Request, res: Response) {
     const { id } = idParams.parse(req.params);
     const staff = staffOf(res);
-    sendSuccess(res, await runSource(id, { trigger: 'manual', triggeredBy: staff.id }));
+    const outcome = await runSource(id, { trigger: 'manual', triggeredBy: staff.id });
+    sendSuccess(res, outcome.kind === 'ran' && outcome.status === 'failed'
+      ? { ...outcome, errors: [{ row: 0, message: 'The feed could not be processed. Check source access and field mapping, then retry. Detailed connection errors are hidden.' }] }
+      : outcome);
+  },
+
+  async retryRun(req: Request, res: Response) {
+    const { id } = idParams.parse(req.params);
+    const run = await ImportRun.findById(id).select('source status trigger sourceName').lean();
+    if (!run) throw ApiError.notFound('Import run');
+    if (run.status !== 'failed' || !run.source || run.trigger === 'upload') throw ApiError.conflict('Only failed scheduled source runs can be retried. Manual uploads must be uploaded again.');
+    const staff = staffOf(res);
+    const outcome = await runSource(String(run.source), { trigger: 'manual', triggeredBy: staff.id });
+    await recordAudit({ actor: { kind: 'Admin', id: staff.id, email: staff.email }, action: 'import.retry_run', resource: { type: 'ImportRun', id: run._id }, changes: { after: { outcome: outcome.kind, sourceName: run.sourceName } }, context: ctxOf(req, res) });
+    sendSuccess(res, outcome.kind === 'ran' && outcome.status === 'failed'
+      ? { ...outcome, errors: [{ row: 0, message: 'The feed could not be processed. Check source access and field mapping, then retry. Detailed connection errors are hidden.' }] }
+      : outcome);
   },
 
   // ----- run history and reports -----
@@ -139,7 +161,7 @@ export const adminImportController = {
     ]);
     sendPaginated(
       res,
-      rows.map((r) => ({ id: String(r._id), sourceName: r.sourceName, trigger: r.trigger, status: r.status, attempt: r.attempt, counts: r.counts, error: r.error, startedAt: r.startedAt, finishedAt: r.finishedAt, errorCount: r.errors?.length ?? 0, errors: (r.errors ?? []).slice(0, 10) })),
+      rows.map((r) => ({ id: String(r._id), sourceId: r.source ? String(r.source) : null, sourceName: r.sourceName, trigger: r.trigger, status: r.status, attempt: r.attempt, counts: r.counts, error: r.status === 'failed' ? r.trigger === 'upload' ? 'The uploaded file could not be processed. Upload it again after correcting the file. Detailed diagnostics are hidden.' : 'The feed could not be processed. Check the source URL, access and field mapping, then retry. Detailed connection errors are hidden.' : r.error, startedAt: r.startedAt, finishedAt: r.finishedAt, nextAttemptAt: r.nextAttemptAt, errorCount: r.errors?.length ?? 0, errors: (r.errors ?? []).slice(0, 10) })),
       buildPagination(q.page, q.limit, total),
     );
   },
@@ -278,11 +300,11 @@ export const adminImportController = {
       Job.countDocuments({ status: { $in: ['draft', 'approved'] }, publishAt: { $ne: null } }),
       Job.countDocuments({ source: 'import', 'attribution.verification': 'unverified', status: 'published' }),
       Job.countDocuments({ source: 'import', status: 'published', 'attribution.lastSeenInSourceAt': { $lt: new Date(now.getTime() - 30 * 86400000) } }),
-      SchedulerRun.find().sort({ task: 1 }).select('task status completedAt durationMs').lean(),
+      SchedulerRun.find().sort({ task: 1 }).select('task status startedAt completedAt nextScheduledAt summary lastError durationMs lastSucceededAt lastFailedAt').lean(),
     ]);
     sendSuccess(res, {
       generatedAt: now.toISOString(),
-      sources: sources.map((s) => ({ id: String(s._id), name: s.name, enabled: s.enabled, nextRunAt: s.nextRunAt, frequencyMinutes: s.frequencyMinutes, health: s.health })),
+      sources: sources.map((s) => ({ id: String(s._id), name: s.name, enabled: s.enabled, nextRunAt: s.nextRunAt, frequencyMinutes: s.frequencyMinutes, health: safeHealth(s.health as unknown as Record<string, unknown>) })),
       staged: Object.fromEntries(stagedCounts.map((r) => [r._id, r.n])),
       failedRunsLast24h: failedRuns,
       applicationLinks: { broken: brokenLinks, sample: brokenTop.map((j) => ({ title: j.title, slug: j.slug, applyUrl: j.applyUrl })) },
@@ -290,7 +312,7 @@ export const adminImportController = {
       scheduledDrafts,
       staleImported,
       importedUnverifiedLive: unverifiedImported,
-      tasks: tasks.map(({ task, status, completedAt, durationMs, _id }) => ({ id: String(_id), task, status, completedAt, durationMs })),
+      tasks: tasks.map(({ task, status, startedAt, completedAt, nextScheduledAt, summary, lastError, lastSucceededAt, lastFailedAt, durationMs, _id }) => ({ id: String(_id), task, source: 'background worker', trigger: 'scheduled', status, startedAt, completedAt, lastSucceededAt, lastFailedAt, nextScheduledAt, summary, error: lastError, recovery: lastError ? 'Check the database and provider health, then ensure the API scheduler worker is running.' : null, durationMs })),
     });
   },
 

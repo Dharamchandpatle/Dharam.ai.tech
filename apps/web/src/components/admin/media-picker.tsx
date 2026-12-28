@@ -17,10 +17,12 @@ export function useMediaAssets(page: number, enabled = true, filters: { q?: stri
   });
 }
 
-export function MediaPicker({ onSelect, allowUpload = false, onUploadPending }: {
+export function MediaPicker({ onSelect, allowUpload = false, onUploadPending, uploadLabel = 'image', fileLabel = uploadLabel }: {
   onSelect: (path: string) => void;
   allowUpload?: boolean;
   onUploadPending?: (pending: boolean) => void;
+  uploadLabel?: string;
+  fileLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -48,10 +50,10 @@ export function MediaPicker({ onSelect, allowUpload = false, onUploadPending }: 
       {open ? 'Close Media Library' : 'Choose from Media Library'}
     </Button>
     {open && allowUpload && <div className="space-y-2 rounded-md border p-3">
-      <Input type="file" aria-label="Company logo image" accept={MEDIA_TYPES.join(',')} disabled={upload.isPending}
+      <Input type="file" aria-label={fileLabel} accept={MEDIA_TYPES.join(',')} disabled={upload.isPending}
         onChange={(event) => { upload.reset(); setFile(event.target.files?.[0] ?? null); }} />
       <Button type="button" size="sm" loading={upload.isPending} disabled={!file || upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>
-        {upload.isPending ? 'Uploading…' : 'Upload and select logo'}
+        {upload.isPending ? 'Uploading…' : 'Upload and select ' + uploadLabel}
       </Button>
       <MutationFeedback error={upload.error} />
     </div>}

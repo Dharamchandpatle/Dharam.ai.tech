@@ -380,17 +380,25 @@ describe('submission workflow: draft, submit, review, publish', () => {
     const after = await sendFor(`/companies/${companyId}/submissions/${submissionId}`, owner.cookie).expect(200);
     expect(after.body.data.status).toBe('changes_requested');
     expect(after.body.data.reviewNotes).toMatch(/salary band/);
+    expect(after.body.data).toMatchObject({ description: validDraft().description, reviewer: expect.any(String), reviewedAt: expect.any(String) });
     await sendFor(`/companies/${companyId}/submissions/${submissionId}`, owner.cookie, 'patch', { salary: { isDisclosed: true, min: 450000, max: 600000, period: 'year' } }).expect(200);
     await sendFor(`/companies/${companyId}/submissions/${submissionId}/submit`, owner.cookie, 'post').expect(200);
+    const reopened = await request(app).get(`/api/v1/admin/submissions/${submissionId}`).set('Cookie', superCookie).expect(200);
+    expect(reopened.body.data.submittedChanges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'salary', after: expect.objectContaining({ min: 450000 }) }),
+    ]));
   });
 
-  it('approval publishes the job with the structured fields, and the employer is told', async () => {
+  it('an authorized publisher publishes the approved fields and the employer is told', async () => {
+    await request(app).post(`/api/v1/admin/submissions/${submissionId}/publish`).set('Origin', WEB).set('Cookie', adminCookie).send({}).expect(409);
     await request(app)
       .post(`/api/v1/admin/submissions/${submissionId}/decision`)
       .set('Origin', WEB)
       .set('Cookie', adminCookie)
       .send({ decision: 'approve' })
       .expect(200);
+    expect(await Job.countDocuments({ submission: submissionId })).toBe(0);
+    await request(app).post(`/api/v1/admin/submissions/${submissionId}/publish`).set('Origin', WEB).set('Cookie', adminCookie).send({}).expect(200);
     const sub = await JobSubmission.findById(submissionId).lean<{ status: string; job: Types.ObjectId }>();
     expect(sub!.status).toBe('published');
     const job = await Job.findById(sub!.job).lean<{ status: string; category: Types.ObjectId; skills: Types.ObjectId[]; locations: Types.ObjectId[]; salary: { min: number; isDisclosed: boolean } }>();
@@ -425,6 +433,8 @@ describe('submission workflow: draft, submit, review, publish', () => {
 
   it('pausing and resuming a live listing takes it off and back onto the public site', async () => {
     await sendFor(`/companies/${companyId}/submissions/${submissionId}/listing`, owner.cookie, 'post', { action: 'pause' }).expect(200);
+    const paused = await sendFor(`/companies/${companyId}/submissions/${submissionId}`, owner.cookie).expect(200);
+    expect(paused.body.data).toMatchObject({ status: 'published', listing: { status: 'draft' } });
     const hidden = await sendFor(`/companies/${companyId}/dashboard`, owner.cookie).expect(200);
     expect(hidden.body.data.listings.paused).toBe(1);
     await sendFor(`/companies/${companyId}/submissions/${submissionId}/listing`, owner.cookie, 'post', { action: 'resume' }).expect(200);
@@ -460,6 +470,15 @@ describe('rejection, and what a rejected submission allows', () => {
     await processQueue(new Date());
     const mail = mailOutbox.find((m) => m.tag === 'submission_updates' && m.to === owner.email && m.subject.includes('not approved'));
     expect(mail?.text).toMatch(/duplicates an existing listing/);
+    const copy = await sendFor(`/companies/${companyId}/submissions/${id}/duplicate`, owner.cookie, 'post').expect(201);
+    expect(copy.body.data).toMatchObject({ status: 'draft', previousSubmissionId: id });
+    await sendFor(`/companies/${companyId}/submissions/${copy.body.data.id}`, owner.cookie, 'patch', { title: 'Corrected opportunity' }).expect(200);
+    await sendFor(`/companies/${companyId}/submissions/${copy.body.data.id}/submit`, owner.cookie, 'post').expect(200);
+    const adminPath = '/api/v1/admin/submissions/' + copy.body.data.id;
+    await request(app).post(adminPath + '/decision').set('Origin', WEB).set('Cookie', superCookie).send({ decision: 'approve' }).expect(200);
+    await request(app).post(adminPath + '/publish').set('Origin', WEB).set('Cookie', superCookie).send({}).expect(200);
+    const original = await sendFor(`/companies/${companyId}/submissions/${id}`, owner.cookie).expect(200);
+    expect(original.body.data).toMatchObject({ status: 'rejected', reviewer: expect.any(String), reviewNotes: expect.stringContaining('duplicates') });
   });
 });
 
@@ -486,12 +505,10 @@ describe('company verification', () => {
     expect(req.body.data.verification.status).toBe('requested');
     const queue = await request(app).get('/api/v1/admin/company-verifications').set('Cookie', superCookie).expect(200);
     expect(queue.body.data.map((c: { id: string }) => c.id)).toContain(companyId);
-    await request(app)
-      .post(`/api/v1/admin/company-verifications/${companyId}/decision`)
-      .set('Origin', WEB)
-      .set('Cookie', superCookie)
-      .send({ decision: 'approve' })
-      .expect(200);
+    await sendFor(`/companies/${companyId}/verification`, owner.cookie, 'post', { officialEmail: 'hr@verify-test.example', website: 'https://verify-test.example' }).expect(409);
+    const decide = () => request(app).post(`/api/v1/admin/company-verifications/${companyId}/decision`)
+      .set('Origin', WEB).set('Cookie', superCookie).send({ decision: 'approve' });
+    expect((await Promise.all([decide(), decide()])).map((response) => response.status).sort()).toEqual([200, 409]);
     const c = await Company.findById(companyId).lean<{ isVerified: boolean }>();
     expect(c!.isVerified).toBe(true);
   });
@@ -516,6 +533,8 @@ describe('company verification', () => {
     const c = await Company.findById(id).lean<{ isVerified: boolean; verification: { status: string } }>();
     expect(c!.isVerified).toBe(false);
     expect(c!.verification.status).toBe('rejected');
+    const profile = await sendFor(`/companies/${id}`, other.cookie).expect(200);
+    expect(profile.body.data.verification.decisionNote).toBe('Domain does not match the registered company.');
   });
 });
 

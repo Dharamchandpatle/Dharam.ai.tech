@@ -16,8 +16,9 @@ export interface AdminArticleQuery {
 
 export interface SeoOverview {
   indexing: { enabled: boolean; landingMinJobs: number };
-  sitemaps: { kind: string; urls: number; files: number }[];
-  sitemapsGeneratedAt: string;
+  sitemaps: { kind: string; urls: number; files: number; generatedAt: string | null }[];
+  sitemapsGeneratedAt: string | null;
+  sitemapTotalUrls: number;
   expiredListingsHidden: number;
   brokenApplyLinks: { count: number; sample: { title: string; slug: string; checkedAt: string | null }[] };
   brokenInternalLinks?: { count: number; sample: string[] };
@@ -68,5 +69,8 @@ export const adminContentService = {
 
   async seoOverview(signal?: AbortSignal) {
     return (await apiRequest<SeoOverview>('/api/v1/admin/seo/overview', { signal })).data;
+  },
+  async refreshSitemaps() {
+    return (await apiRequest<{ generatedAt: string; totalUrls: number; sitemaps: SeoOverview['sitemaps'] }>('/api/v1/admin/seo/sitemaps/refresh', { method: 'POST' })).data;
   },
 };

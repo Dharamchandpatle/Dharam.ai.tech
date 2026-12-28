@@ -13,12 +13,31 @@ type Entry = NonNullable<Awaited<ReturnType<typeof findEntry>>>;
 const findEntry = (key: CmsKey) => CmsEntry.findOne({ key }).lean();
 const schemas = { home: homeCmsSchema, navigation: navigationCmsSchema, footer: footerCmsSchema, branding: brandingCmsSchema, 'social-media': socialMediaCmsSchema, banners: bannerCmsSchema, preferences: preferencesCmsSchema };
 
+function changedFields(before: unknown, after: unknown, prefix = ''): string[] {
+  if (JSON.stringify(before) === JSON.stringify(after)) return [];
+  if (before && after && typeof before === 'object' && typeof after === 'object' && !Array.isArray(before) && !Array.isArray(after)) {
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    return [...keys].flatMap((key) => changedFields((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key], prefix ? `${prefix}.${key}` : key));
+  }
+  return [prefix || 'content'];
+}
+
+function actorDTO(actor?: { id?: unknown; email?: string | null } | null) {
+  return actor?.id && actor.email ? { id: String(actor.id), email: actor.email } : null;
+}
+
 const dto = (key: CmsKey, row?: Entry | null): CmsDocument => ({
   key, state: (row?.state ?? 'draft') as CmsDocument['state'], version: row?.version ?? 0,
   draft: row?.draft ?? null, live: row?.live ?? null, editedAt: row?.editedAt?.toISOString() ?? null,
+  createdAt: row?.createdAt?.toISOString() ?? null, updatedAt: row?.updatedAt?.toISOString() ?? null,
+  editedBy: actorDTO(row?.editedBy),
   publishedAt: row?.publishedAt?.toISOString() ?? null,
+  scheduledAt: row?.scheduledAt?.toISOString() ?? null, scheduleError: row?.scheduleError ?? null,
+  reviewNote: row?.reviewNote ?? null,
+  publishedVersion: row?.publishedVersion ?? null,
   revisions: (row?.revisions ?? []).map((item) => ({
-    id: String(item._id), at: item.at.toISOString(), action: item.action as 'publish' | 'archive',
+    id: String(item._id), at: item.at.toISOString(), action: item.action as 'publish' | 'archive', value: item.value,
+    editor: actorDTO(item.editor), changedFields: item.changedFields ?? [],
   })),
 });
 const parseDraft = (key: CmsKey, value: unknown) => (schemas[key as keyof typeof schemas] ?? staticPageCmsSchema).parse(value);
@@ -92,7 +111,10 @@ export const cmsService = {
 
   async save(key: CmsKey, version: number, value: unknown, actor: AuditEntry['actor'], context?: AuditEntry['context']) {
     const draft = parseDraft(key, value);
-    const update = { $set: { draft, state: 'draft', editedAt: new Date() }, $inc: { version: 1 } };
+    const before = await CmsEntry.findOne({ key, version }).select('draft').lean();
+    if (!before && version !== 0) throw ApiError.conflict('This document changed. Reload it before saving.');
+    const fields = changedFields(before?.draft ?? null, draft);
+    const update = { $set: { draft, state: 'draft', editedAt: new Date(), editedBy: { id: actor.id, email: actor.email }, scheduledAt: null, scheduleError: null, scheduleAttempts: 0 }, $inc: { version: 1 } };
     let row: Entry | null;
     try {
       row = await CmsEntry.findOneAndUpdate({ key, version }, update, { new: true, upsert: version === 0, setDefaultsOnInsert: false }).lean();
@@ -101,24 +123,43 @@ export const cmsService = {
       throw error;
     }
     if (!row) throw ApiError.conflict('This document changed. Reload it before saving.');
-    await recordAudit({ actor, action: 'cms.save_draft', resource: { type: 'SystemSetting', id: row._id }, metadata: { key, version: row.version }, context });
+    await recordAudit({ actor, action: 'cms.save_draft', resource: { type: 'SystemSetting', id: row._id }, changes: { before: { fields: fields }, after: { fields } }, metadata: { key, version: row.version }, context });
     return dto(key, row);
   },
 
-  async action(key: CmsKey, { version, action, revisionId }: CmsAction, actor: AuditEntry['actor'], context?: AuditEntry['context']) {
+  async action(key: CmsKey, { version, action, revisionId, note, scheduledAt }: CmsAction, actor: AuditEntry['actor'], context?: AuditEntry['context']) {
     const row = await findEntry(key);
     if (!row || row.version !== version) throw ApiError.conflict('This document changed. Reload it before continuing.');
     const transitions: Record<CmsAction['action'], string[]> = {
-      review: ['draft'], approve: ['review'], reopen: ['review', 'approved'], publish: ['approved'],
-      archive: ['draft', 'review', 'approved', 'published'], restore: ['draft', 'review', 'approved', 'published', 'archived'],
+      review: ['draft', 'changes_requested', 'rejected'], approve: ['review'], reopen: ['review', 'approved'], reject: ['review'], publish: ['approved'],
+      archive: ['draft', 'review', 'changes_requested', 'approved', 'rejected', 'published'], restore: ['draft', 'review', 'changes_requested', 'approved', 'rejected', 'published', 'archived'],
+      schedule: ['approved'], cancel_schedule: ['approved'],
     };
     if (!transitions[action].includes(row.state) || (action === 'archive' && !row.live)) throw ApiError.conflict('This action is unavailable for the current document.');
     const states: Record<CmsAction['action'], CmsDocument['state']> = {
-      review: 'review', approve: 'approved', reopen: 'draft', publish: 'published', archive: 'archived', restore: 'draft',
+      review: 'review', approve: 'approved', reopen: 'changes_requested', reject: 'rejected', publish: 'published', archive: 'archived', restore: 'draft',
+      schedule: 'approved', cancel_schedule: 'approved',
     };
     const now = new Date();
-    const set: Record<string, unknown> = { state: states[action], editedAt: now };
+    const set: Record<string, unknown> = { state: states[action], editedAt: now, editedBy: { id: actor.id, email: actor.email } };
+    if (action === 'review') set.reviewNote = '';
+    if (action === 'reopen' || action === 'reject') set.reviewNote = note;
+    if (action === 'schedule') {
+      const at = scheduledAt ? new Date(scheduledAt) : null;
+      if (!at || at <= now) throw ApiError.badRequest('Choose a future publication date and time.');
+      if (!row.draft) throw ApiError.conflict('Save and approve a draft before scheduling it.');
+      set.scheduledAt = at;
+      set.scheduleError = '';
+      set.scheduleAttempts = 0;
+    }
+    if (action === 'cancel_schedule') {
+      if (!row.scheduledAt) throw ApiError.conflict('This document has no scheduled publication.');
+      set.scheduledAt = null;
+      set.scheduleError = '';
+      set.scheduleAttempts = 0;
+    }
     if (action === 'publish') {
+      if (row.scheduledAt && row.scheduledAt > now) throw ApiError.conflict('Cancel or wait for the scheduled publication before publishing now.');
       const draft = parseDraft(key, row.draft);
       await validatePublication(key, draft);
       if (Object.hasOwn(STATIC_CMS_PAGES, key)) {
@@ -128,6 +169,9 @@ export const cmsService = {
       }
       set.live = draft;
       set.publishedAt = now;
+      set.publishedVersion = version + 1;
+      set.scheduledAt = null;
+      set.scheduleError = '';
     }
     if (action === 'archive') {
       if (Object.hasOwn(STATIC_CMS_PAGES, key)) {
@@ -137,6 +181,8 @@ export const cmsService = {
       }
       set.live = null;
       set.publishedAt = null;
+      set.publishedVersion = null;
+      set.scheduledAt = null;
     }
     if (action === 'restore') {
       const revision = row.revisions?.find((item) => String(item._id) === revisionId);
@@ -144,13 +190,48 @@ export const cmsService = {
       set.draft = parseDraft(key, revision.value);
     }
     const snapshot = action === 'publish' || action === 'archive' ? {
-      $push: { revisions: { $each: [{ value: action === 'publish' ? row.draft : row.live, at: now, action }], $position: 0, $slice: 20 } },
+      $push: { revisions: { $each: [{ value: action === 'publish' ? row.draft : row.live, at: now, action,
+        editor: { id: actor.id, email: actor.email }, changedFields: action === 'publish' ? changedFields(row.live, row.draft) : [] }], $position: 0, $slice: 20 } },
     } : {};
     const updated = await CmsEntry.findOneAndUpdate({ _id: row._id, version }, { $set: set, $inc: { version: 1 }, ...snapshot }, { new: true }).lean();
     if (!updated) throw ApiError.conflict('This document changed. Reload it before continuing.');
     await recordAudit({ actor, action: `cms.${action}`, resource: { type: 'SystemSetting', id: row._id },
-      changes: { before: { state: row.state }, after: { state: updated.state } }, metadata: { key, revisionId }, context });
+      changes: { before: { state: row.state, fields: action === 'publish' ? changedFields(row.live, row.draft) : [] }, after: { state: updated.state, fields: action === 'publish' ? changedFields(row.live, row.draft) : [] } }, metadata: { key, revisionId, note, scheduledAt }, context });
     return dto(key, updated);
+  },
+
+  async publishDue(now = new Date(), limit = 50) {
+    const due = await CmsEntry.find({ state: 'approved', scheduledAt: { $ne: null, $lte: now } }).sort({ scheduledAt: 1, _id: 1 }).limit(limit).lean();
+    let published = 0;
+    for (const row of due) {
+      const actor = row.editedBy;
+      try {
+        const draft = parseDraft(row.key as CmsKey, row.draft);
+        await validatePublication(row.key as CmsKey, draft);
+        const oldSlug = row.key !== 'home' && row.key !== 'navigation' && row.key !== 'footer' && row.key !== 'branding' && row.key !== 'social-media' && row.key !== 'banners' && row.key !== 'preferences'
+          ? staticPageCmsSchema.safeParse(row.live).data?.slug : undefined;
+        const newSlug = row.key !== 'home' && row.key !== 'navigation' && row.key !== 'footer' && row.key !== 'branding' && row.key !== 'social-media' && row.key !== 'banners' && row.key !== 'preferences'
+          ? staticPageCmsSchema.parse(draft).slug : undefined;
+        if (oldSlug && oldSlug !== newSlug) await assertUnusedDestinations(row._id, [`/pages/${oldSlug}`]);
+        const snapshot = row.live ? { value: row.live, at: now, action: 'publish', editor: actor, changedFields: changedFields(row.live, draft) } : null;
+        const update = await CmsEntry.updateOne({ _id: row._id, state: 'approved', version: row.version, scheduledAt: { $lte: now } }, {
+          $set: { live: draft, publishedAt: now, publishedVersion: row.version + 1, state: 'published', scheduledAt: null, scheduleError: '', scheduleAttempts: 0 },
+          $inc: { version: 1 }, ...(snapshot ? { $push: { revisions: { $each: [snapshot], $position: 0, $slice: 20 } } } : {}),
+        });
+        if (update.modifiedCount) {
+          published++;
+          if (actor?.id && actor.email) await recordAudit({ actor: { kind: 'Admin', id: String(actor.id), email: actor.email }, action: 'cms.publish_scheduled', resource: { type: 'SystemSetting', id: row._id }, changes: { after: { state: 'published', fields: changedFields(row.live, draft) } }, metadata: { key: row.key, scheduledAt: row.scheduledAt?.toISOString() } });
+        }
+      } catch (error) {
+        const attempts = (row.scheduleAttempts ?? 0) + 1;
+        const message = error instanceof Error ? error.message.slice(0, 500) : 'Scheduled publication failed.';
+        await CmsEntry.updateOne({ _id: row._id, state: 'approved', version: row.version, scheduledAt: { $lte: now } }, {
+          $set: { scheduleError: message, ...(attempts >= 5 ? { scheduledAt: null } : {}) }, $inc: { scheduleAttempts: 1 },
+        });
+        if (attempts >= 5 && actor?.id && actor.email) await recordAudit({ actor: { kind: 'Admin', id: String(actor.id), email: actor.email }, action: 'cms.scheduled_publish_failed', resource: { type: 'SystemSetting', id: row._id }, changes: { after: { attempts, error: message } }, metadata: { key: row.key } });
+      }
+    }
+    return { checked: due.length, published };
   },
 
   async publicValues(): Promise<Record<string, unknown>> {

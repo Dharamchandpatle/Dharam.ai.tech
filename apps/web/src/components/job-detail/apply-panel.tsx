@@ -3,6 +3,7 @@ import { ExternalLinkIcon, MailIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { paths, ROUTES } from '@/lib/routes';
+import { jobsService } from '@/services/jobs.service';
 
 /**
  * Apply action. It always leads to the employer's own channel. Clicking records an outbound click for analytics; it does
@@ -56,7 +57,7 @@ export function ApplyPanel({
     return (
       <div className="space-y-2">
         <Button asChild size="lg" className="w-full sm:w-auto">
-          <a href={job.applyUrl} target="_blank" rel="noopener noreferrer nofollow" onClick={() => onTrack(source)}>
+          <a href={jobsService.applyRedirectUrl(job.slug, source)} target="_blank" rel="noopener noreferrer nofollow" onClick={() => onTrack(source)}>
             <ExternalLinkIcon /> Apply now on {job.company.name}’s site
           </a>
         </Button>

@@ -1,10 +1,11 @@
-import { EXPERIENCE_LEVELS, JOB_SECTORS, JOB_TYPES, WORK_MODES } from '@jobsetu/shared';
+import { JOB_SECTORS, JOB_TYPES, WORK_MODES } from '@jobsetu/shared';
 import type { AiJobResult } from '@/services/admin-ai.service';
+import { jobDeadlineInput } from './job-deadline-fields';
 
 export const blankJobFields = {
   title: '', companyId: '', description: '', jobType: '', workMode: '', experienceLevel: '', sector: '', categoryId: '',
   locationIds: [] as string[], skillIds: [] as string[], applyUrl: '', applyEmail: '', deadline: '', deadlineTime: '',
-  slug: '', experienceMin: '0', experienceMax: '', openings: '', batches: '', officialSourceUrl: '',
+  slug: '', experienceMin: '', experienceMax: '', openings: '', batches: [] as string[], officialSourceUrl: '',
   salaryMin: '', salaryMax: '', currency: 'INR', period: 'year', discloseSalary: false, educationLevels: [] as string[],
   responsibilities: '', requirements: '', qualifications: '', benefits: '', metaTitle: '', metaDescription: '', socialImage: '',
   governmentDepartment: '', governmentAdvertisementNumber: '', governmentTotalVacancies: '', governmentApplicationFee: '',
@@ -31,7 +32,7 @@ export const jobFieldLabels: Record<JobField, string> = {
 
 export function initialJobFields(smartImport: boolean): JobFields {
   return smartImport ? { ...blankJobFields } : {
-    ...blankJobFields, jobType: JOB_TYPES[0], workMode: WORK_MODES[0], experienceLevel: EXPERIENCE_LEVELS[0], sector: JOB_SECTORS[0],
+    ...blankJobFields, jobType: JOB_TYPES[0], workMode: WORK_MODES[0], sector: JOB_SECTORS[0],
   };
 }
 
@@ -57,8 +58,7 @@ export function importerFields(result: AiJobResult) {
   const { form, seo, fields } = result;
   const lineText = (values?: string[]) => values?.join('\n');
   const number = (value?: number | null) => value == null ? undefined : String(value);
-  const deadline = form.lastDateToApply && new Date(Date.parse(form.lastDateToApply) + 330 * 60_000).toISOString();
-  const deadlineTime = deadline ? deadline.slice(11, 23).replace(/\.000$/, '') : undefined;
+  const deadline = jobDeadlineInput(form.lastDateToApply);
   const factKeys: Partial<Record<JobField, string>> = {
     companyId: 'companyName', categoryId: 'category', locationIds: 'locations', skillIds: 'skills',
     deadline: 'lastDateToApply', deadlineTime: 'lastDateToApply',
@@ -69,10 +69,10 @@ export function importerFields(result: AiJobResult) {
     title: form.title, companyId: form.companyId, description: form.description, jobType: form.jobType, workMode: form.workMode,
     experienceLevel: form.experienceLevel, sector: form.sector, categoryId: form.categoryId ?? undefined,
     locationIds: form.locationIds, skillIds: form.skillIds, applyUrl: form.applyUrl ?? undefined, applyEmail: form.applyEmail ?? undefined,
-    deadline: deadline ? deadline.slice(0, 10) : undefined,
-    deadlineTime: deadlineTime === '23:59:59.999' ? '' : deadlineTime,
+    deadline: deadline.date || undefined,
+    deadlineTime: deadline.date ? deadline.time : undefined,
     slug: seo?.slug ?? undefined, experienceMin: number(form.experience?.min), experienceMax: number(form.experience?.max),
-    openings: number(form.openings), batches: form.batches?.join(', '), officialSourceUrl: form.officialSourceUrl ?? undefined,
+    openings: number(form.openings), batches: form.batches?.map(String), officialSourceUrl: form.officialSourceUrl ?? undefined,
     salaryMin: number(form.salary?.min), salaryMax: number(form.salary?.max), currency: form.salary?.currency,
     period: form.salary?.period, discloseSalary: form.salary?.isDisclosed, educationLevels: form.educationLevels,
     responsibilities: lineText(form.responsibilities), requirements: lineText(form.requirements),

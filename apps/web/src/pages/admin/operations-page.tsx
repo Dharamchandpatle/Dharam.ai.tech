@@ -15,6 +15,14 @@ const vocabulary = {
   jobType: 'Job and employment types', experienceLevel: 'Experience levels', workMode: 'Work modes',
   qualifications: 'Qualifications', batches: 'Graduation batches', industries: 'Industries',
 } as const;
+const vocabularyHelp = {
+  jobType: 'Describes the employment arrangement, such as full-time, contract, or internship.',
+  workMode: 'Describes where the work happens, such as onsite, hybrid, or remote.',
+  experienceLevel: 'Describes the career stage. Record any years of experience explicitly stated by the employer in the job’s experience fields.',
+  qualifications: 'Qualifications named by employers, such as a Bachelor of Science or a trade certificate.',
+  batches: 'Graduation years explicitly listed as eligible, such as 2026 or 2027.',
+  industries: 'Describes the company’s sector of business, such as healthcare or financial services.',
+};
 
 export function VocabularyPage() {
   const facet = useParams().facet as keyof typeof vocabulary;
@@ -27,8 +35,12 @@ function Vocabulary({ facet }: { facet: keyof typeof vocabulary }) {
   const results = useQuery({ queryKey: ['admin', 'vocabulary', facet], queryFn: () => api.read<{ id: string; label: string; count: number }[]>(companies ? '/taxonomy/industries' : `/taxonomy/jobs/${facet}`) });
   const source = companies ? '/admin/companies' : '/admin/jobs';
   return <>
-    <PageHeader title={vocabulary[facet]} description={companies ? 'From the industry field on company profiles.' : 'Values and usage from job listings.'}
+    <PageHeader title={vocabulary[facet]} description={vocabularyHelp[facet]}
       actions={<Button asChild variant="outline"><Link to={source}>{companies ? 'Manage companies' : 'Manage jobs'}</Link></Button>} />
+    {facet === 'experienceLevel' && <dl className="mb-4 grid gap-2 rounded-md border p-3 text-sm">
+      <div><dt className="font-semibold">Fresher</dt><dd>Generally requires no prior full-time professional experience.</dd></div>
+      <div><dt className="font-semibold">Entry Level</dt><dd>Junior career-stage roles that may accept freshers or candidates with limited experience, depending on the employer.</dd></div>
+    </dl>}
     <QueryContent query={results}>{results.data && <AdminTable title={vocabulary[facet]} rows={results.data} columns={[
       { name: 'Value', render: (row) => humanize(row.label) }, { name: companies ? 'Companies' : 'Jobs', render: (row) => row.count.toLocaleString('en-IN') },
     ]} />}</QueryContent>
@@ -39,23 +51,25 @@ export function AccountActivityPage() {
   const { params, page, setFilter } = useAdminFilters();
   const kind = params.get('kind') ?? 'Admin';
   const type = params.get('type') ?? '';
-  const list = useQuery({ queryKey: ['admin', 'account-activity', kind, type, page], queryFn: () => api.list<{ id: string; accountId: string; type: string; ipMasked: string | null; createdAt: string }>('/activity', { kind, type: type || undefined, page }) });
+  const accountId = params.get('accountId') || undefined;
+  const list = useQuery({ queryKey: ['admin', 'account-activity', kind, type, accountId, page], queryFn: () => api.list<{ id: string; accountId: string; type: string; ipMasked: string | null; createdAt: string }>('/activity', { kind, type: type || undefined, accountId, page }) });
   return <>
     <PageHeader title={kind === 'User' ? 'User activity' : kind === 'Employer' ? 'Employer activity' : 'Staff security events'} description="Account activity and sign-in history. Network addresses are masked." />
     <div className="mb-4 flex flex-wrap gap-3">
-      <Select aria-label="Account type" className="w-auto" value={kind} onChange={(event) => setFilter('kind', event.target.value)}>
+      <Select aria-label="Account type" className="w-auto" value={kind} disabled={Boolean(accountId)} onChange={(event) => setFilter('kind', event.target.value)}>
         <option value="Admin">Staff</option><option value="Employer">Employers</option><option value="User">Job seekers</option>
       </Select>
+      {accountId && <Button variant="outline" onClick={() => setFilter('accountId', '')}>Show all accounts</Button>}
       <Select aria-label="Event type" className="w-auto" value={type} onChange={(event) => setFilter('type', event.target.value)}>
         <option value="">All activity</option>{ACTIVITY_TYPES.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
       </Select>
     </div>
-    <QueryContent query={list}>{list.data && <>
+    <QueryContent query={list}>{list.data && (list.data.items.length ? <>
       <AdminTable title="Account activity" rows={list.data.items} columns={[
         { name: 'Event', render: (row) => humanize(row.type) }, { name: 'Account ID', render: (row) => <code>{row.accountId}</code> },
         { name: 'Network', render: (row) => row.ipMasked ?? '—' }, { name: 'Observed (IST)', render: (row) => dateText(row.createdAt) },
       ]} /><AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />
-    </>}</QueryContent>
+    </> : <EmptyState title="No activity matches these filters" description="Sign-ins and other recorded account events appear here." />)}</QueryContent>
   </>;
 }
 

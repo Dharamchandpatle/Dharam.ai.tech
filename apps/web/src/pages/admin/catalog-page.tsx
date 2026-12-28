@@ -13,9 +13,9 @@ import { adminCatalogService, type CatalogEntity, type CatalogRow } from '@/serv
 import { downloadCsv } from '@/services/admin.service';
 
 const entities = {
-  categories: { label: 'Job categories', singular: 'category' },
-  skills: { label: 'Skills', singular: 'skill' },
-  locations: { label: 'Locations', singular: 'location' },
+  categories: { label: 'Job categories', singular: 'category', description: 'Group listings by their main job function, such as Software Development or Teaching. Reuse the closest category before adding one.' },
+  skills: { label: 'Skills', singular: 'skill', description: 'Use skills for capabilities and tools named in the listing, such as Excel or JavaScript. Add alternate spellings such as JS as aliases.' },
+  locations: { label: 'Locations', singular: 'location', description: 'Describe where the role is based or where applicants can work. Examples include Pune, Maharashtra, and Pan India.' },
 } as const;
 
 export default function CatalogPage() {
@@ -25,7 +25,7 @@ export default function CatalogPage() {
 }
 
 function Catalog({ entity }: { entity: CatalogEntity }) {
-  const { label, singular } = entities[entity];
+  const { label, singular, description } = entities[entity];
   const { params, setFilter, page } = useAdminFilters();
   const { can } = useAdminPerms();
   const qc = useQueryClient();
@@ -56,7 +56,7 @@ function Catalog({ entity }: { entity: CatalogEntity }) {
     },
   });
   return <>
-    <PageHeader title={label} actions={<>
+    <PageHeader title={label} description={description} actions={<>
       {can(`${singular}:export`) && <Button variant="outline" disabled={exporting.isPending} onClick={() => exporting.mutate()}>Export CSV</Button>}
       {can(`${singular}:create`) && <Button variant="outline" onClick={() => setImportOpen(true)}>Import CSV</Button>}
       {can(`${singular}:create`) && <Button onClick={() => setEdit('new')}>Add {singular}</Button>}

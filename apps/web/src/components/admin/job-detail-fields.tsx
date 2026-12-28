@@ -1,9 +1,6 @@
 import { EDUCATION_LEVELS, SALARY_PERIODS, type AdminJobDetailsInput } from '@jobsetu/shared';
-import { useState } from 'react';
-import { MediaPicker } from '@/components/admin/media-picker';
 import { humanize } from '@/components/admin/admin-data';
 import { Input, Select, Textarea } from '@/components/ui/form-controls';
-import { useAdminPerms } from '@/hooks/use-admin-perms';
 import { jobFieldLabels } from './job-form-draft';
 
 const TEXT_SECTIONS = {
@@ -31,14 +28,15 @@ export function jobDetailFields(data: FormData): AdminJobDetailsInput {
   const hasGovernment = Object.values(government).some((value) => Array.isArray(value) ? value.length > 0 : value !== null);
   const details = {
     slug: text('slug') || undefined,
-    experience: { min: numeric('experienceMin') ?? 0, max: numeric('experienceMax') },
+    ...(numeric('experienceMin') !== null || numeric('experienceMax') !== null
+      ? { experience: { min: numeric('experienceMin') ?? 0, max: numeric('experienceMax') } } : {}),
     salary: {
       min: salaryMin, max: salaryMax, currency: text('currency').toUpperCase(),
       period: text('period') as NonNullable<AdminJobDetailsInput['salary']>['period'],
       isDisclosed: data.has('discloseSalary'),
     },
     openings: numeric('openings'),
-    batches: [...new Set(text('batches').split(',').map((value) => value.trim()).filter(Boolean).map(Number))],
+    batches: [...new Set(data.getAll('batches').map((value) => Number(value)))],
     educationLevels: data.getAll('educationLevels') as AdminJobDetailsInput['educationLevels'],
     responsibilities: lines('responsibilities'), requirements: lines('requirements'), qualifications: lines('qualifications'), benefits: lines('benefits'),
     officialSourceUrl: text('officialSourceUrl') || null,
@@ -48,20 +46,17 @@ export function jobDetailFields(data: FormData): AdminJobDetailsInput {
   return details;
 }
 
-export function JobDetailFields({ detail, onMediaChange, recruitment = false }: {
-  detail?: AdminJobDetailsInput; onMediaChange?: (url: string | null) => void; recruitment?: boolean;
+export function JobDetailFields({ detail, recruitment = false }: {
+  detail?: AdminJobDetailsInput; recruitment?: boolean;
 }) {
-  const { can } = useAdminPerms();
-  const [image, setImage] = useState(detail?.seo?.socialImage ?? '');
-  const canPickMedia = ['article:read', 'article:create', 'article:update', 'company:update', 'company:manage'].some(can);
-  return <details className="min-w-0 space-y-4 rounded-lg border border-border p-4">
-    <summary className="cursor-pointer font-medium">Eligibility, compensation and SEO</summary>
+  return <details onInvalidCapture={(event) => { event.currentTarget.open = true; }}
+    className="min-w-0 space-y-4 rounded-lg border border-border p-4">
+    <summary className="cursor-pointer font-medium">Eligibility and compensation</summary>
+    <p className="text-sm text-muted-foreground">Enter years of experience only when the job source gives an explicit requirement.</p>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <label className="grid gap-1 text-sm">URL slug<Input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={160} defaultValue={detail?.slug} placeholder="Generated if blank" /></label>
-      <label className="grid gap-1 text-sm">Minimum experience (years)<Input name="experienceMin" type="number" min={0} max={50} step="any" defaultValue={detail?.experience?.min ?? 0} /></label>
+      <label className="grid gap-1 text-sm">Minimum experience (years)<Input name="experienceMin" type="number" min={0} max={50} step="any" defaultValue={detail?.experience?.min ?? ''} /></label>
       <label className="grid gap-1 text-sm">Maximum experience (years)<Input name="experienceMax" type="number" min={0} max={50} step="any" defaultValue={detail?.experience?.max ?? ''} /></label>
       <label className="grid gap-1 text-sm">Openings<Input name="openings" type="number" min={1} max={10000} defaultValue={detail?.openings ?? ''} /></label>
-      <label className="grid gap-1 text-sm">Graduation batches<Input name="batches" defaultValue={detail?.batches?.join(', ')} placeholder="2025, 2026, 2027" /></label>
       <label className="grid gap-1 text-sm">Official source URL<Input name="officialSourceUrl" type="url" defaultValue={detail?.officialSourceUrl ?? ''} /></label>
       <label className="grid gap-1 text-sm">Minimum salary or stipend<Input name="salaryMin" type="number" min={0} max={100000000} step="any" defaultValue={detail?.salary?.min ?? ''} /></label>
       <label className="grid gap-1 text-sm">Maximum salary or stipend<Input name="salaryMax" type="number" min={0} max={100000000} step="any" defaultValue={detail?.salary?.max ?? ''} /></label>
@@ -77,11 +72,6 @@ export function JobDetailFields({ detail, onMediaChange, recruitment = false }: 
       {Object.entries(TEXT_SECTIONS).map(([name, label]) => <label key={name} className="grid gap-1 text-sm">{label} (one per line)
         <Textarea name={name} rows={3} defaultValue={detail?.[name as keyof typeof TEXT_SECTIONS]?.join('\n')} />
       </label>)}
-      <label className="grid gap-1 text-sm">SEO title<Input name="metaTitle" maxLength={70} defaultValue={detail?.seo?.metaTitle ?? ''} /></label>
-      <label className="grid gap-1 text-sm">SEO description<Input name="metaDescription" maxLength={170} defaultValue={detail?.seo?.metaDescription ?? ''} /></label>
-      <div><label className="grid gap-1 text-sm">Social sharing image URL<Input name="socialImage" value={image} onChange={(event) => setImage(event.target.value)} /></label>
-        {canPickMedia && <MediaPicker onSelect={(url) => { setImage(url); onMediaChange?.(url); }} />}
-      </div>
     </div>
     {recruitment && <fieldset className="space-y-3 border-t border-border pt-3">
       <legend className="font-medium">Recruitment notification</legend>

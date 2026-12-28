@@ -4,6 +4,7 @@ import { SparklesIcon } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type ComponentProps, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { CompanyCover } from '@/components/companies/company-cover';
 import { mediaUrl } from '@/lib/media';
 import type { AiCompanyResult } from '@/services/admin-ai.service';
 import { workspaceService as api } from '@/services/admin-workspace.service';
@@ -68,6 +69,8 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
   const [preview, setPreview] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const uploadingMedia = uploadingLogo || uploadingCover;
   const [confirm, setConfirm] = useState(false);
   const [saved, setSaved] = useState<Pick<ManagedCompany, 'id' | 'slug'> | null>(imageReview?.saved ?? null);
   const [confirmPublication, setConfirmPublication] = useState(false);
@@ -155,6 +158,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
     return <div className="grid min-w-0 gap-1.5">{label(field)}<Input {...fieldProps(field)} {...props} /></div>;
   }
   const logoPreview = values.logoUrl && mediaLinkSchema.safeParse(values.logoUrl).success ? mediaUrl(values.logoUrl) : null;
+  const coverPreview = values.coverUrl && mediaLinkSchema.safeParse(values.coverUrl).success ? values.coverUrl : null;
   const duplicateConflict = save.error instanceof ApiRequestError && save.error.status === 409 && Boolean(save.error.details?.length);
 
   return <>
@@ -199,7 +203,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
         </div>
       </Card>}
       {!created && <Card className="min-w-0 p-4 sm:p-6">
-        <form ref={form} onSubmit={(event) => { event.preventDefault(); if (!imageReview && !save.isPending && !remove.isPending && !uploadingLogo) save.mutate(); }} className="space-y-4">
+        <form ref={form} onSubmit={(event) => { event.preventDefault(); if (!imageReview && !save.isPending && !remove.isPending && !uploadingMedia) save.mutate(); }} className="space-y-4">
           {(showAi || result || imageReview) && <h2 className="font-semibold">Review the company profile</h2>}
           {Object.keys(notes).length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Field highlights">
             {Object.entries(noteLabels).map(([state, text]) => <span className="ai-review-legend" data-ai-state={state} key={state}>{text}</span>)}
@@ -219,9 +223,14 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
                 <option value="">Unspecified</option>{COMPANY_SIZES.map((size) => <option value={size} key={size}>{size} employees</option>)}
               </Select></div>
               {input('foundedYear', { type: 'number', min: 1800, max: 2100 })}
-              <div>{input('logoUrl')}<MediaPicker allowUpload={canManage || can('company:update')} onSelect={(url) => edit('logoUrl', url)}
+              <div>{input('logoUrl')}<MediaPicker allowUpload={canManage || can('company:update')} uploadLabel="logo" fileLabel="Company logo image" onSelect={(url) => edit('logoUrl', url)}
                 onUploadPending={setUploadingLogo} /></div>
-              <div>{input('coverUrl')}<MediaPicker onSelect={(url) => edit('coverUrl', url)} /></div>
+              <div className="space-y-2">{input('coverUrl')}
+                {coverPreview && <CompanyCover url={coverPreview} />}
+                <MediaPicker allowUpload={canManage || can('company:update')} uploadLabel="cover image"
+                  onSelect={(url) => edit('coverUrl', url)} onUploadPending={setUploadingCover} />
+                {values.coverUrl && <Button type="button" size="sm" variant="outline" disabled={uploadingCover} onClick={() => edit('coverUrl', '')}>Remove cover image</Button>}
+              </div>
               {input('linkedin', { type: 'url' })}{input('twitter', { type: 'url' })}
               {input('officialProfile', { type: 'url' })}{input('metaTitle', { maxLength: 70 })}
             </div>
@@ -242,18 +251,18 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setPreview(true)}>Preview company</Button>
             {imageReview ? imageReview.publication !== false && <>
-              <Button type="button" variant="outline" loading={saveReviewDraft.isPending} disabled={save.isPending || saveReviewDraft.isPending}
+              <Button type="button" variant="outline" loading={saveReviewDraft.isPending} disabled={save.isPending || saveReviewDraft.isPending || uploadingMedia}
                 onClick={() => saveReviewDraft.mutate()}>Save company draft</Button>
-              {canManage && <Button type="button" loading={save.isPending} disabled={save.isPending || saveReviewDraft.isPending || uploadingLogo}
+              {canManage && <Button type="button" loading={save.isPending} disabled={save.isPending || saveReviewDraft.isPending || uploadingMedia}
                 onClick={() => { if (form.current?.reportValidity()) setConfirmPublication(true); }}>Publish company</Button>}
-            </> : <Button type="submit" loading={save.isPending} disabled={save.isPending || remove.isPending || uploadingLogo}>
+            </> : <Button type="submit" loading={save.isPending} disabled={save.isPending || remove.isPending || uploadingMedia}>
               {save.isPending ? 'Saving…' : smartImport && !company ? 'Save and publish company' : 'Save company'}
             </Button>}
             {company && canManage && <Button type="button" variant="outline" onClick={() => setRemoved(!removed)}>Archive company</Button>}
           </div>
           {imageReview && imageReview.publication !== false && confirmPublication && canManage && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm company publication">
             <p className="text-sm">Publish this company profile to the directory?</p>
-            <Button type="button" disabled={save.isPending || saveReviewDraft.isPending || uploadingLogo} onClick={() => save.mutate()}>Confirm publication</Button>
+            <Button type="button" disabled={save.isPending || saveReviewDraft.isPending || uploadingMedia} onClick={() => save.mutate()}>Confirm publication</Button>
             <Button type="button" variant="outline" disabled={save.isPending} onClick={() => setConfirmPublication(false)}>Keep editing</Button>
           </div>}
           {removed && <div className="space-y-2 rounded-lg border border-destructive/30 p-3" role="group" aria-label="Confirm company removal">
@@ -266,6 +275,7 @@ export function CompanyForm({ company, smartImport, carriedResult = null, onRevi
     <Sheet open={preview} onOpenChange={setPreview}>
       <SheetContent title="Company preview" side="right" className="admin-workspace max-w-xl text-foreground">
         <article className="min-w-0 space-y-4 p-4 sm:p-6">
+          <CompanyCover url={coverPreview} />
           {logoPreview && <img src={logoPreview} alt="" referrerPolicy="no-referrer" className="size-16 rounded-lg border object-contain" />}
           <h3 className="break-words text-2xl font-semibold">{values.name || 'Untitled company'}</h3>
           <p className="whitespace-pre-wrap break-words text-sm">{values.description}</p>

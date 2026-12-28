@@ -282,6 +282,16 @@ describe('review queue and reports', () => {
     await as('admin').get('/import/runs/64b000000000000000000099/errors.csv').expect(404);
   });
 
+  it('protects failed-run retry and requires manual uploads to be uploaded again', async () => {
+    const run = await ImportRun.create({ sourceName: 'Failed upload', trigger: 'upload', status: 'failed', error: 'private provider diagnostic' });
+    await as('reader').post(`/import/runs/${run._id}/retry`, {}).expect(403);
+    await as('admin').post(`/import/runs/${run._id}/retry`, {}).expect(409);
+    const history = await as('admin').get('/import/runs').expect(200);
+    const item = history.body.data.find((row: { id: string }) => row.id === String(run._id));
+    expect(item.error).not.toContain('private provider diagnostic');
+    expect(item.error).toContain('Upload it again');
+  });
+
   it('the super admin keeps every import permission', async () => {
     await as('super').get('/import/sources').expect(200);
     await as('super').post('/import/automation/run', {}).expect(200);

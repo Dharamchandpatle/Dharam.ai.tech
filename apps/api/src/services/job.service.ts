@@ -104,11 +104,7 @@ export const jobService = {
     return toJobDetail(doc, companyOpenJobs);
   },
 
-  /** Records an apply click and returns where to send the candidate. */
-  /**
-   * Records that the candidate left for the employer's site. It does not record an application: DharamAiTech cannot see
-   * whether the employer's own form was submitted.
-   */
+  /** Records an apply button click and returns the configured destination. */
   async registerApplyClick(slug: string, source: JobEventSource = 'direct') {
     const job = await jobRepository.findOneForApply({ ...publicJobFilter(), slug });
     if (!job) {
@@ -117,7 +113,7 @@ export const jobService = {
       throw ApiError.notFound('Job');
     }
     await jobRepository.incrementStat(job._id, 'applyClicks');
-    jobEventRepository
+    await jobEventRepository
       .record(job._id, 'apply_click', source)
       .catch((err: unknown) => logger.warn({ err, slug }, 'Failed to record apply click event'));
     return {
@@ -125,6 +121,18 @@ export const jobService = {
       applyUrl: job.applyMethod === 'external' ? (job.applyUrl ?? null) : null,
       applyEmail: job.applyMethod === 'email' ? (job.applyEmail ?? null) : null,
     };
+  },
+
+  async externalApplyDestination(slug: string, source: JobEventSource) {
+    const job = await jobRepository.findOneForApply({ ...publicJobFilter(), slug });
+    if (job?.applyMethod !== 'external' || !job.applyUrl) throw ApiError.notFound('Application link');
+    const destination = URL.canParse(job.applyUrl) ? new URL(job.applyUrl) : null;
+    if (!destination || destination.protocol !== 'https:' || destination.username || destination.password) {
+      throw ApiError.notFound('Application link');
+    }
+    await jobEventRepository.record(job._id, 'external_redirect', source)
+      .catch((err: unknown) => logger.warn({ err, slug }, 'Failed to record external application redirect'));
+    return destination.href;
   },
 
   /**

@@ -1,5 +1,5 @@
-import type { AdminJobBulkInput, AdminJobDetailsInput, AdminJobStatusInput, AdminJobUpdateInput, ExperienceLevel, JobSector, JobStatus, JobType, PaginatedMeta, SubmissionStatus, WorkMode } from '@jobsetu/shared';
-import { API_BASE, apiRequest } from './api-client';
+import type { AdminJobBulkInput, AdminJobDetailsInput, AdminJobStatusInput, AdminJobUpdateInput, AdminSubmissionDecisionInput, ExperienceLevel, JobSector, JobStatus, JobType, PaginatedMeta, SubmissionStatus, WorkMode } from '@jobsetu/shared';
+import { apiDownload, apiRequest } from './api-client';
 
 /** Admin API client. The console only calls these; every permission is enforced by the API, not by this file. */
 
@@ -21,6 +21,7 @@ export interface AdminJobRow {
   companyName: string;
   status: JobStatus;
   source: string;
+  importSessionId?: string | null;
   isFeatured: boolean;
   isUrgent: boolean;
   verified: boolean;
@@ -42,21 +43,31 @@ export type AdminJobDetail = AdminJobRow & AdminJobDetailsInput & {
   applyUrl: string | null;
   applyEmail: string | null;
   openings: number | null;
+  categoryId: string | null;
+  locationIds: string[];
+  skillIds: string[];
+  deadlineHasTime: boolean;
+  category: { _id: string; name: string } | null;
+  locations: { _id: string; name: string; state?: string | null; country?: string | null }[];
+  skills: { _id: string; name: string }[];
 };
 
 export interface Submission {
   id: string;
   status: SubmissionStatus;
   submittedAt: string;
+  updatedAt: string;
+  source: 'Employer' | 'User' | 'Guest';
+  previousSubmissionId: string | null;
   companyId: string | null;
-  contact: { name: string; email: string; phone: string | null };
+  contact: { name: string; email: string | null };
   payload: {
     title: string;
     companyName: string;
     description: string;
-    jobType: string;
-    workMode: string;
-    experienceLevel: string;
+    jobType: string | null;
+    workMode: string | null;
+    experienceLevel: string | null;
     locationText: string | null;
     salaryText: string | null;
     applyUrl: string | null;
@@ -64,12 +75,20 @@ export interface Submission {
     lastDateToApply: string | null;
   };
   reviewNotes: string | null;
+  reviewedAt: string | null;
   jobId: string | null;
+}
+
+export interface SubmissionDetail extends Submission {
+  reviewer: string | null;
+  fields: Record<string, unknown>;
+  submittedChanges: { field: string; before: unknown; after: unknown }[];
+  history: { action: string; actor: string; at: string; reason: string | null; status: string | null }[];
 }
 
 export interface Report {
   assigneeName: string | null;
-  history: { at: string; action: string; status: string; note: string | null }[];
+  history: { at: string; action: string; status: string; note: string | null; reviewer?: string | null }[];
   id: string;
   targetType: 'Job' | 'Company' | 'Article';
   target: { id: string; title: string | null; slug: string | null; status: string | null } | null;
@@ -80,6 +99,7 @@ export interface Report {
   reporter: { kind: string; userId: string | null; emailMasked: string | null };
   createdAt: string;
   resolvedAt: string | null;
+  updatedAt: string;
 }
 
 export interface AdminUser {
@@ -113,7 +133,7 @@ export interface RoleRow {
 
 export interface AuditRow {
   id: string;
-  actor: { kind: string; id: string | null; email: string | null; role: string | null };
+  actor: { kind: string; id: string | null; name?: string | null; email: string | null; role: string | null };
   action: string;
   result: 'success' | 'failure';
   reason: string | null;
@@ -125,13 +145,7 @@ export interface AuditRow {
   createdAt: string;
 }
 
-export interface Series {
-  date: string;
-  jobsPublished: number;
-  registrations: number;
-  views: number;
-  applyClicks: number;
-}
+export type Series = Period & { date: string; endDate?: string };
 
 export interface Totals {
   jobs: number;
@@ -143,9 +157,12 @@ export interface Totals {
   closed: number;
   archived: number;
   companies: number;
+  activeCompanies: number;
   verifiedCompanies: number;
   users: number;
   employers: number;
+  staff: number;
+  trackedApplications: number;
   pendingSubmissions: number;
   openReports: number;
   scheduled: number;
@@ -167,12 +184,16 @@ export interface Period {
   views: number;
   applyClicks: number;
   reportsOpened: number;
+  externalRedirects: number;
+  trackedApplications: number;
 }
 
 export interface Overview {
   window: { from: string; to: string; days: number };
   comparison: { from: string; to: string; days: number } | null;
   totals: Totals;
+  generatedAt: string;
+  confirmedApplications: null;
   current: Period;
   previous: Period | null;
   growth: Record<'daily' | 'weekly' | 'monthly', Record<'registrations' | 'jobsPublished', { current: number; previous: number; changePct: number | null }>>;
@@ -225,14 +246,17 @@ export const adminService = {
   jobHistory: (id: string) => get<AuditRow[], PaginatedMeta>(`/api/v1/admin/jobs/${enc(id)}/history`).then((r) => r.data),
 
   submissions: (q: Q) => get<Submission[], PaginatedMeta>('/api/v1/admin/submissions', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),
-  decideSubmission: (id: string, body: { decision: 'approve'; companyId?: string } | { decision: 'reject'; reason: string } | { decision: 'request_changes'; note: string }) =>
-    send<Submission>('POST', `/api/v1/admin/submissions/${enc(id)}/decision`, body),
+  submission: (id: string) => get<SubmissionDetail>(`/api/v1/admin/submissions/${enc(id)}`).then((r) => r.data),
+  decideSubmission: (id: string, body: AdminSubmissionDecisionInput) =>
+    send<SubmissionDetail>('POST', `/api/v1/admin/submissions/${enc(id)}/decision`, body),
+  publishSubmission: (id: string, expectedUpdatedAt: string) =>
+    send<SubmissionDetail>('POST', `/api/v1/admin/submissions/${enc(id)}/publish`, { expectedUpdatedAt }),
 
   reports: (q: Q) => get<Report[], PaginatedMeta>('/api/v1/admin/reports', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),
-  reportSummary: () => get<Record<string, number>>('/api/v1/admin/reports/summary').then(r => r.data),
+  reportSummary: (query?: Q) => get<Record<string, number>>('/api/v1/admin/reports/summary', query).then(r => r.data),
   reportModerators: () => get<{ id: string; name: string }[]>('/api/v1/admin/reports/moderators').then(r => r.data),
   revokeStaffSessions: (id: string) => send('POST', `/api/v1/admin/staff/${enc(id)}/revoke-sessions`, {}),
-  triageReport: (id: string, body: { status: Report['status']; resolutionNote?: string; closeListing?: boolean; archiveArticle?: boolean; internalNote?: string; assignee?: string; correction?: string }) =>
+  triageReport: (id: string, body: { status: Report['status']; expectedUpdatedAt?: string; resolutionNote?: string; closeListing?: boolean; archiveArticle?: boolean; internalNote?: string; assignee?: string; correction?: string }) =>
     send<Report>('PATCH', `/api/v1/admin/reports/${enc(id)}`, body),
 
   users: (q: Q) => get<AdminUser[], PaginatedMeta>('/api/v1/admin/users', q).then((r) => ({ items: r.data, pagination: r.meta!.pagination })),
@@ -257,8 +281,7 @@ export const adminService = {
 
 /** Downloads a CSV from an admin export. Uses the session cookie, so the server still checks permission. */
 export async function downloadCsv(path: string, query: Q, filename: string) {
-  const qs = new URLSearchParams(clean(query)).toString();
-  const res = await fetch(`${API_BASE}${path}${qs ? `?${qs}` : ''}`, { credentials: 'include' });
+  const res = await apiDownload(path, query);
   if (!res.ok) throw new Error('The export could not be downloaded.');
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');

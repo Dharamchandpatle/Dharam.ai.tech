@@ -71,6 +71,21 @@ describe('category validation and duplicates', () => {
     expect(res.body.error.message).toMatch(/already exists/);
   });
 
+  it('rejects nested children and refuses to move a parent under its own child', async () => {
+    const root = (await as('admin').post('/categories', { name: 'Classification root' }).expect(201)).body.data.id;
+    const child = (await as('admin').post('/categories', { name: 'Classification child', parent: root }).expect(201)).body.data.id;
+    await as('admin').post('/categories', { name: 'Classification grandchild', parent: child }).expect(409);
+    await as('admin').patch('/categories/' + root, { parent: child }).expect(409);
+  });
+
+  it('finds a skill by alias and rejects another skill using the same name or alias', async () => {
+    const created = await as('admin').post('/skills', { name: 'Catalog Overlap Testing', aliases: ['COT alias'] }).expect(201);
+    const matching = await as('admin').get('/skills?q=COT%20alias&active=true').expect(200);
+    expect(matching.body.data.map((row: { id: string }) => row.id)).toEqual([created.body.data.id]);
+    await as('admin').post('/skills', { name: 'COT alias' }).expect(409);
+    await as('admin').post('/skills', { name: 'Other testing practice', aliases: ['catalog overlap testing'] }).expect(409);
+  });
+
   it('an update that changes nothing is refused, and a rename moves the slug', async () => {
     const created = await as('admin').post('/categories', { name: 'Rename Me Category' }).expect(201);
     await as('admin').patch(`/categories/${created.body.data.id}`, {}).expect(422);

@@ -10,7 +10,7 @@ import {
 } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
 import { Category, Company, Job, Location, Skill } from '../models';
-import { startOfTodayIST } from '../repositories/job.repository';
+import { closingSoonJobFilter, jobDeadlinePassed } from '../repositories/job.repository';
 import { ApiError } from '../utils/api-error';
 import { env } from '../config/env';
 import { buildPagination, skipFor } from '../utils/pagination';
@@ -69,7 +69,7 @@ interface JobSource {
   source: string;
   isFeatured: boolean;
   isUrgent: boolean;
-  attribution?: { verification?: string };
+  attribution?: { verification?: string; sourceIdentifier?: string | null };
   postedAt: Date | null;
   publishAt?: Date | null;
   lastDateToApply: Date | null;
@@ -86,6 +86,7 @@ export interface AdminJobRow {
   companyName: string;
   status: JobStatus;
   source: string;
+  importSessionId: string | null;
   isFeatured: boolean;
   isUrgent: boolean;
   verified: boolean;
@@ -105,6 +106,7 @@ const toRow = (j: JobSource): AdminJobRow => ({
   companyName: j.companyName,
   status: j.status,
   source: j.source,
+  importSessionId: /^universal-ai:([a-f0-9]{24})$/.exec(j.attribution?.sourceIdentifier ?? '')?.[1] ?? null,
   isFeatured: j.isFeatured,
   isUrgent: j.isUrgent,
   verified: j.attribution?.verification === 'staff_verified',
@@ -152,11 +154,10 @@ function filterFrom(query: AdminJobListQuery): Record<string, unknown> {
     filter.publishAt = { $type: 'date' };
   }
   if (query.queue === 'closing_soon') {
-    const start = startOfTodayIST();
-    filter.status = 'published';
-    filter.lastDateToApply = { $gte: start, $lt: new Date(start.getTime() + 7 * 86_400_000) };
+    Object.assign(filter, closingSoonJobFilter());
   }
-  if (query.source) filter.source = query.source;
+  if (query.source === 'ai') filter['attribution.sourceIdentifier'] = /^universal-ai:/;
+  else if (query.source) filter.source = query.source;
   if (query.q) {
     const re = new RegExp(escapeRegex(query.q), 'i');
     filter.$or = [{ title: re }, { companyName: re }, { slug: re }];
@@ -187,13 +188,10 @@ async function auditJob(
   await recordAudit(entry);
 }
 
-function assertTransition(action: JobAdminAction, status: JobStatus, lastDateToApply: Date | null) {
+function assertTransition(action: JobAdminAction, status: JobStatus) {
   const rule = JOB_TRANSITIONS[action];
   if (!rule.from.includes(status)) {
     throw ApiError.conflict(`Cannot ${action} a job that is ${status.replace('_', ' ')}.`);
-  }
-  if (action === 'publish' && lastDateToApply && lastDateToApply < startOfTodayIST()) {
-    throw ApiError.conflict('Set a last date to apply in the future before publishing this job.');
   }
 }
 
@@ -205,7 +203,7 @@ export const adminJobsService = {
         .sort(sortFrom(query))
         .skip(skipFor(query.page, query.limit))
         .limit(query.limit)
-        .select('slug title companyName company status source isFeatured isUrgent attribution.verification postedAt publishAt lastDateToApply stats createdAt updatedAt')
+        .select('slug title companyName company status source isFeatured isUrgent attribution.verification attribution.sourceIdentifier postedAt publishAt lastDateToApply stats createdAt updatedAt')
         .lean<JobSource[]>(),
       Job.countDocuments(filter),
     ]);
@@ -232,7 +230,7 @@ export const adminJobsService = {
     const [category, skills, locations] = await Promise.all([
       doc.category ? Category.findById(doc.category).select('name slug').lean<{ name: string; slug: string }>() : null,
       Skill.find({ _id: { $in: doc.skills } }).select('name slug').lean<{ name: string; slug: string }[]>(),
-      Location.find({ _id: { $in: doc.locations } }).select('name slug').lean<{ name: string; slug: string }[]>(),
+      Location.find({ _id: { $in: doc.locations } }).select('name slug state country').lean<{ name: string; slug: string }[]>(),
     ]);
     return {
       ...toRow(doc.toObject() as unknown as JobSource),
@@ -248,6 +246,10 @@ export const adminJobsService = {
       category: category ?? null,
       skills,
       locations,
+      categoryId: doc.category ? String(doc.category) : null,
+      locationIds: doc.locations.map(String),
+      skillIds: doc.skills.map(String),
+      deadlineHasTime: doc.deadlineHasTime,
       batches: doc.batches,
       salary: doc.salary,
       experience: doc.experience,
@@ -256,6 +258,7 @@ export const adminJobsService = {
       requirements: doc.requirements,
       qualifications: doc.qualifications,
       benefits: doc.benefits,
+      government: doc.government,
       seo: doc.seo,
       officialSourceUrl: doc.attribution?.sourceUrl ?? null,
       submission: doc.submission ? String(doc.submission) : null,
@@ -267,14 +270,30 @@ export const adminJobsService = {
     if (!doc) throw ApiError.notFound('Job');
     const oldSlug = doc.slug;
     if (input.slug) assertJobSlugAvailable(input.slug);
-    if (input.categoryId && !(await Category.exists({ _id: input.categoryId, isActive: true }))) {
+    if (input.categoryId && input.categoryId !== String(doc.category) && !(await Category.exists({ _id: input.categoryId, isActive: true }))) {
       throw ApiError.badRequest('Choose an active job category.');
     }
+    const company = input.companyId && input.companyId !== String(doc.company)
+      ? await Company.findById(input.companyId).select('name').lean() : null;
+    if (input.companyId && input.companyId !== String(doc.company) && !company) throw ApiError.badRequest('Choose an available company.');
+    const locationIds = input.locationIds && [...new Set(input.locationIds.map((value) => value.toLowerCase()))];
+    const skillIds = input.skillIds && [...new Set(input.skillIds.map((value) => value.toLowerCase()))];
+    const existingLocations = new Set(doc.locations.map(String));
+    const existingSkills = new Set(doc.skills.map(String));
+    const newLocations = locationIds?.filter((value) => !existingLocations.has(value)) ?? [];
+    const newSkills = skillIds?.filter((value) => !existingSkills.has(value)) ?? [];
+    const [locations, skills] = await Promise.all([
+      newLocations.length ? Location.countDocuments({ _id: { $in: newLocations } }) : 0,
+      newSkills.length ? Skill.countDocuments({ _id: { $in: newSkills }, isActive: { $ne: false } }) : 0,
+    ]);
+    if (locations !== newLocations.length || skills !== newSkills.length) throw ApiError.badRequest('Choose available locations and skills.');
+    const referenceFields: Record<string, string> = { companyId: 'company', categoryId: 'category', locationIds: 'locations', skillIds: 'skills' };
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
     for (const [key, raw] of Object.entries(input)) {
-      const field = key === 'officialSourceUrl' ? 'attribution.sourceUrl' : key === 'categoryId' ? 'category' : key;
-      const value = key === 'lastDateToApply' && raw ? new Date(raw as string) : raw;
+      const field = key === 'officialSourceUrl' ? 'attribution.sourceUrl' : referenceFields[key] ?? key;
+      const value = key === 'lastDateToApply' && raw ? new Date(raw as string)
+        : key === 'locationIds' ? locationIds : key === 'skillIds' ? skillIds : raw;
       const current: unknown = doc.get(field);
       const currentComparable = current instanceof Date ? current.toISOString() : current ?? null;
       const nextComparable = value instanceof Date ? value.toISOString() : value ?? null;
@@ -284,11 +303,33 @@ export const adminJobsService = {
       doc.set(field, value);
     }
     if (Object.keys(after).length === 0) return this.get(id);
+    const reviewed = doc.status === 'approved' && (env.REQUIRE_STAFF_JOB_REVIEW || doc.attribution?.sourceIdentifier?.startsWith('universal-ai:'));
+    doc.$where = { status: doc.status, updatedAt: doc.updatedAt };
+    if (reviewed) {
+      before.status = doc.status;
+      before.publishAt = doc.publishAt;
+      doc.status = 'draft';
+      doc.publishAt = null;
+      after.status = doc.status;
+      after.publishAt = null;
+    }
+    if (company) doc.companyName = company.name;
+    if ('lastDateToApply' in after) {
+      doc.deadlineHasTime = Boolean(doc.lastDateToApply);
+      if (doc.publishAt && jobDeadlinePassed(doc.lastDateToApply, doc.deadlineHasTime, doc.publishAt)) {
+        throw ApiError.conflict('The deadline must be after the scheduled publishing time.');
+      }
+    }
     doc.searchText = await searchTextFor({ ...doc.toObject(), jobSectorKey: doc.sector });
     // Editor information and duplicate keys follow every edit, so the keys never describe an older version of the listing.
     doc.set('attribution.editedBy', actor.id);
     doc.set('dedupe', await dedupeKeysForJob({ companyName: doc.companyName, title: doc.title, applyUrl: doc.applyUrl, locations: doc.locations as never }));
-    await doc.save();
+    try {
+      await doc.save();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'DocumentNotFoundError') throw ApiError.conflict('The job changed. Reload it before saving edits.');
+      throw error;
+    }
     if (oldSlug !== doc.slug) await recordSlugChange('job', oldSlug, doc.slug);
     await auditJob(actor, 'job.update', doc._id, { before, after }, context);
     return this.get(id);
@@ -298,7 +339,7 @@ export const adminJobsService = {
   async applyAction(id: string, { action, reason, publishAt }: AdminJobStatusInput, actor: StaffActor, context?: RequestContextLite) {
     const doc = await Job.findById(id);
     if (!doc) throw ApiError.notFound('Job');
-    assertTransition(action, doc.status, doc.lastDateToApply ?? null);
+    assertTransition(action, doc.status);
     const requiresReview = env.REQUIRE_STAFF_JOB_REVIEW || doc.attribution?.sourceIdentifier?.startsWith('universal-ai:');
     if (requiresReview && (action === 'publish' || action === 'schedule') && (doc.status === 'draft' || doc.status === 'pending_review')) {
       throw ApiError.conflict('Complete job review before publication.');
@@ -307,8 +348,11 @@ export const adminJobsService = {
     const now = new Date();
     const scheduledAt = action === 'schedule' && publishAt ? new Date(publishAt) : null;
     if (scheduledAt && scheduledAt <= now) throw ApiError.conflict('Choose a future publishing time.');
-    if (scheduledAt && doc.lastDateToApply && doc.lastDateToApply < startOfTodayIST(scheduledAt)) {
-      throw ApiError.conflict('The job would have expired by its publishing date.');
+    if (action === 'publish' && jobDeadlinePassed(doc.lastDateToApply, doc.deadlineHasTime, now)) {
+      throw ApiError.conflict('The application deadline has passed. Set a future deadline or clear it before publishing.');
+    }
+    if (scheduledAt && jobDeadlinePassed(doc.lastDateToApply, doc.deadlineHasTime, scheduledAt)) {
+      throw ApiError.conflict('The job would have expired by its publishing time.');
     }
     if (action === 'publish' || action === 'schedule') {
       if (!(doc.applyMethod === 'email' ? doc.applyEmail : doc.applyUrl)) throw ApiError.conflict('Add an application method before publishing.');

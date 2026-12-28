@@ -10,20 +10,25 @@ import {
   similarJobsQuerySchema,
   slugParamsSchema,
 } from '../validators/catalog.validators';
+import { slugify } from '../utils/strings';
 
 export const jobController = {
   async list(_req: Request, res: Response) {
     const query = validatedQuery(res, jobListQuerySchema);
     const { items, pagination, facets } = await jobService.list(query);
-    if (query.page === 1 && query.skill?.length) {
+    if (query.page === 1 && (query.skill?.length || query.q)) {
       try {
-        const skills = await Skill.find({ slug: { $in: query.skill }, isActive: true }).select('_id').lean();
-        if (skills.length) await DiscoveryEvent.insertMany(skills.map((skill) => ({ kind: 'skill_search', target: skill._id })));
+        const selected = new Set(query.skill ?? []);
+        const term = query.q?.trim().toLowerCase() ?? '';
+        const slugs = [...selected, ...(term ? [slugify(term)] : [])];
+        const skills = await Skill.find({ slug: { $in: slugs }, isActive: true }).select('slug name').lean();
+        const matched = skills.filter((skill) => selected.has(skill.slug) || skill.name.toLowerCase() === term);
+        if (matched.length) await DiscoveryEvent.insertMany(matched.map((skill) => ({ kind: 'skill_search', target: skill._id })));
       } catch {
         logger.warn('Skill filter analytics could not be recorded');
       }
     }
-    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    res.setHeader('Cache-Control', 'public, no-cache');
     sendPaginated(res, items, pagination, { facets });
   },
 
@@ -72,5 +77,13 @@ export const jobController = {
     const body = applyClickSchema.safeParse(req.body ?? {});
     const source = body.success ? body.data.source : 'direct';
     sendSuccess(res, await jobService.registerApplyClick(slug, source));
+  },
+
+  async applyRedirect(_req: Request, res: Response) {
+    const { slug } = validatedParams(res, slugParamsSchema);
+    const { src } = validatedQuery(res, jobDetailQuerySchema);
+    const destination = await jobService.externalApplyDestination(slug, src ?? 'direct');
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, destination);
   },
 };

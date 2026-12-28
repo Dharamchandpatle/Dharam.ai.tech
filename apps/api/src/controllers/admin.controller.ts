@@ -150,9 +150,18 @@ export const adminController = {
     sendSuccess(res, await adminReviewService.decide(id, input, actorOf(res), ctxOf(req, res)));
   },
 
+  async publishSubmission(req: Request, res: Response) {
+    const { id } = validatedParams(res, idParams);
+    const { expectedUpdatedAt } = z.object({ expectedUpdatedAt: z.string().datetime().optional() }).parse(req.body ?? {});
+    sendSuccess(res, await adminReviewService.publish(id, actorOf(res), ctxOf(req, res), expectedUpdatedAt));
+  },
+
   // ---------- reports ----------
 
-  async reportSummary(_req: Request, res: Response) { sendSuccess(res, await adminReviewService.reportSummary()); },
+  async reportSummary(req: Request, res: Response) {
+    const query = adminReportListQuerySchema.parse(req.query);
+    sendSuccess(res, await adminReviewService.reportSummary(query));
+  },
   async reportModerators(_req: Request, res: Response) { sendSuccess(res, await adminReviewService.moderators()); },
   async listReports(_req: Request, res: Response) {
     const query = validatedQuery(res, adminReportListQuerySchema);
@@ -226,8 +235,8 @@ export const adminController = {
     sendSuccess(res, await adminPeopleService.inviteStaff(input, actorOf(res), ctxOf(req, res)), 201);
   },
 
-  async revokeStaffSessions(_req: Request, res: Response) {
-    await adminPeopleService.revokeStaffSessions(validatedParams(res, idParams).id, actorOf(res));
+  async revokeStaffSessions(req: Request, res: Response) {
+    await adminPeopleService.revokeStaffSessions(validatedParams(res, idParams).id, actorOf(res), ctxOf(req, res));
     res.status(204).end();
   },
   async setStaffRole(req: Request, res: Response) {

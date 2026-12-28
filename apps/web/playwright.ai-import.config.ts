@@ -10,7 +10,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['ai-smart-import.spec.ts', 'ai-company-import.spec.ts', 'ai-image-import.spec.ts', 'ai-pdf-import.spec.ts', 'ai-spreadsheet-import.spec.ts', 'ai-universal-cms.spec.ts', 'site-ui.spec.ts'],
+  testMatch: ['ai-smart-import.spec.ts', 'ai-company-import.spec.ts', 'ai-image-import.spec.ts', 'ai-pdf-import.spec.ts', 'ai-spreadsheet-import.spec.ts', 'ai-universal-cms.spec.ts', 'site-ui.spec.ts', 'review-workflow.spec.ts', 'cms-navigation.spec.ts'],
   outputDir: requireReview ? 'test-results/ai-import-review' : 'test-results/ai-import-direct',
   workers: 1,
   timeout: 180_000,
@@ -36,7 +36,7 @@ export default defineConfig({
       },
     },
     {
-      command: `node ../../node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${webPort} --strictPort`,
+      command: `node ../../node_modules/vite/bin/vite.js --configLoader runner --host 127.0.0.1 --port ${webPort} --strictPort`,
       cwd,
       url: web,
       reuseExistingServer: false,

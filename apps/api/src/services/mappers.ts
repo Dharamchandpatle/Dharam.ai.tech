@@ -119,7 +119,8 @@ export function toJobDetail(j: PopulatedJob, companyOpenJobs: number): JobDetail
   return {
     ...toJobListItem(j),
     status: j.status,
-    lifecycle: lifecycleOf({ status: j.status, postedAt: j.postedAt, lastDateToApply: j.lastDateToApply, company: j.company }),
+    deadlineHasTime: Boolean(j.deadlineHasTime),
+    lifecycle: lifecycleOf(j),
     preferredSkills: ((j as unknown as { preferredSkills?: { _id: { toString(): string }; name: string; slug: string }[] }).preferredSkills ?? []).map(
       (s) => ({ id: s._id.toString(), name: s.name, slug: s.slug }),
     ),

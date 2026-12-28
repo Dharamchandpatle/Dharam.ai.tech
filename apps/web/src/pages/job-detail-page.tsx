@@ -27,7 +27,7 @@ import { snippet, useSeo } from '@/hooks/use-seo';
 import { useSlugResolution } from '@/hooks/use-slug-resolution';
 import { breadcrumbJsonLd, jobPostingJsonLd } from '@/lib/structured-data';
 import { mediaUrl } from '@/lib/media';
-import { formatDate, formatExperience, formatSalary, timeAgo } from '@/lib/format';
+import { formatJobDeadline, formatExperience, formatSalary, timeAgo } from '@/lib/format';
 import { paths, ROUTES } from '@/lib/routes';
 import { jobsService } from '@/services/jobs.service';
 import { ApiRequestError } from '@/services/api-client';
@@ -192,7 +192,7 @@ export default function JobDetailPage() {
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">Last date</dt>
-                  <dd className="text-right font-medium">{job.lastDateToApply ? formatDate(job.lastDateToApply) : 'Not stated'}</dd>
+                  <dd className="text-right font-medium">{job.lastDateToApply ? formatJobDeadline(job.lastDateToApply, job.deadlineHasTime) : 'Not stated'}</dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">Posted</dt>

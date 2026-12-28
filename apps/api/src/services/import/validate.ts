@@ -1,5 +1,5 @@
 import type { ImportField } from '@jobsetu/shared';
-import { startOfTodayIST } from '../../repositories/job.repository';
+import { jobDeadlinePassed } from '../../repositories/job.repository';
 import {
   applicationUrlKey,
   cityKey,
@@ -159,7 +159,7 @@ export function buildCandidate(raw: Partial<Record<ImportField, string>>, defaul
   const parsed = parseDeadline(deadlineRaw);
   if (parsed.status === 'invalid') err('deadline', `Could not read the deadline "${deadlineRaw}". Use YYYY-MM-DD or DD/MM/YYYY.`);
   if (parsed.status === 'ok') {
-    if (parsed.date < startOfTodayIST(now)) {
+    if (jobDeadlinePassed(parsed.date, true, now)) {
       err('deadline', 'The application deadline has already passed, so this listing cannot be published as open.');
     }
     deadline = parsed.date.toISOString();

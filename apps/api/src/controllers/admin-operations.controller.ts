@@ -1,4 +1,4 @@
-import { ACTIVITY_TYPES, EXPERIENCE_LEVELS, JOB_TYPES, WORK_MODES, paginationQuerySchema } from '@jobsetu/shared';
+import { ACTIVITY_TYPES, EXPERIENCE_LEVELS, JOB_TYPES, WORK_MODES, objectIdSchema, paginationQuerySchema } from '@jobsetu/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env';
@@ -11,13 +11,14 @@ import { buildPagination, skipFor } from '../utils/pagination';
 const activityQuery = paginationQuerySchema.extend({
   kind: z.enum(['User', 'Employer', 'Admin']).default('Admin'),
   type: z.enum(ACTIVITY_TYPES).optional(),
+  accountId: objectIdSchema.optional(),
 });
 const editableFacets = z.enum(['jobType', 'experienceLevel', 'workMode', 'qualifications', 'batches']);
 
 export const adminOperationsController = {
   async activity(req: Request, res: Response) {
     const query = activityQuery.parse(req.query);
-    const filter = { accountModel: query.kind, ...(query.type && { type: query.type }) };
+    const filter = { accountModel: query.kind, ...(query.type && { type: query.type }), ...(query.accountId && { account: query.accountId }) };
     const [rows, total] = await Promise.all([
       AccountActivity.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skipFor(query.page, query.limit)).limit(query.limit)
         .select('account type ipMasked createdAt').lean(),

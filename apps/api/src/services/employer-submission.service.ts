@@ -1,7 +1,7 @@
-import type { CompanyPermission, EmployerSubmissionInput } from '@jobsetu/shared';
+import type { CompanyPermission, EmployerSubmissionInput, JobStatus } from '@jobsetu/shared';
 import { Types } from 'mongoose';
-import { AuditLog, Company, Employer, Job, JobEvent, JobSubmission } from '../models';
-import { startOfTodayIST } from '../repositories/job.repository';
+import { Admin, AuditLog, Company, Employer, Job, JobEvent, JobSubmission, type IJobSubmission } from '../models';
+import { jobDeadlinePassed, startOfTodayIST } from '../repositories/job.repository';
 import type { CompanyContext } from '../middleware/company-access';
 import { ApiError } from '../utils/api-error';
 import { buildPagination, skipFor } from '../utils/pagination';
@@ -75,11 +75,14 @@ export function submissionProblems(p: PayloadLike, companyName: string): string[
 
 interface SubRow {
   _id: Types.ObjectId;
-  status: string;
+  status: IJobSubmission['status'];
   company: Types.ObjectId | null;
   submittedBy: { kind: string; id: Types.ObjectId | null };
   payload: PayloadLike;
   reviewNotes?: string | null;
+  reviewedAt?: Date | null;
+  reviewedBy?: Types.ObjectId | null;
+  previousSubmission?: Types.ObjectId | null;
   job?: Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
@@ -87,7 +90,7 @@ interface SubRow {
 
 const toDto = (s: SubRow) => ({
   id: String(s._id),
-  status: s.status,
+  status: s.status === 'pending' ? 'submitted' : s.status,
   title: s.payload.title ?? '',
   jobType: s.payload.jobType ?? null,
   workMode: s.payload.workMode ?? null,
@@ -99,11 +102,20 @@ const toDto = (s: SubRow) => ({
   applyUrl: s.payload.applyUrl ?? null,
   applyEmail: s.payload.applyEmail ?? null,
   reviewNotes: s.reviewNotes ?? null,
+  reviewedAt: s.reviewedAt?.toISOString() ?? null,
+  previousSubmissionId: s.previousSubmission ? String(s.previousSubmission) : null,
   jobId: s.job ? String(s.job) : null,
   createdById: s.submittedBy.id ? String(s.submittedBy.id) : null,
   createdAt: new Date(s.createdAt).toISOString(),
   updatedAt: new Date(s.updatedAt).toISOString(),
 });
+
+async function withListings(rows: SubRow[], companyId: string) {
+  const ids = rows.flatMap((row) => row.job ? [row.job] : []);
+  const jobs = ids.length ? await Job.find({ _id: { $in: ids }, company: companyId }).select('status slug').lean() : [];
+  const byId = new Map(jobs.map((job) => [String(job._id), { status: job.status, slug: job.slug }]));
+  return rows.map((row) => ({ ...toDto(row), listing: row.job ? byId.get(String(row.job)) ?? null : null }));
+}
 
 /** Hiring managers see and edit only their own drafts. Anything else in the company is answered as not found. */
 function visibleTo(ctx: CompanyContext, s: SubRow): boolean {
@@ -121,17 +133,29 @@ export const employerSubmissionService = {
   async list(ctx: CompanyContext, query: { page: number; limit: number; status?: string; q?: string }) {
     const filter: Record<string, unknown> = { company: ctx.companyId };
     if (ctx.role === 'hiring_manager') filter['submittedBy.id'] = ctx.employerId;
-    if (query.status) filter.status = query.status;
+    if (query.status) filter.status = query.status === 'submitted' ? { $in: ['submitted', 'pending'] } : query.status;
     if (query.q) filter['payload.title'] = new RegExp(escapeRegex(query.q), 'i');
     const [rows, total] = await Promise.all([
       JobSubmission.find(filter).sort({ updatedAt: -1, _id: -1 }).skip(skipFor(query.page, query.limit)).limit(query.limit).lean<SubRow[]>(),
       JobSubmission.countDocuments(filter),
     ]);
-    return { items: rows.map(toDto), pagination: buildPagination(query.page, query.limit, total) };
+    return { items: await withListings(rows, ctx.companyId), pagination: buildPagination(query.page, query.limit, total) };
   },
 
   async get(ctx: CompanyContext, id: string) {
-    return toDto(await loadScoped(ctx, id));
+    const row = await loadScoped(ctx, id);
+    const [summary] = await withListings([row], ctx.companyId);
+    const payload = row.payload;
+    const reviewerId = row.reviewedBy;
+    const reviewer = reviewerId ? await Admin.findById(reviewerId).setOptions({ withDeleted: true }).select('name').lean() : null;
+    return {
+      ...summary, reviewer: reviewerId ? reviewer?.name ?? 'Staff reviewer' : null,
+      description: payload.description ?? '', sector: payload.sector ?? 'private',
+      preferredSkillIds: Array.isArray(payload.preferredSkills) ? payload.preferredSkills.map(String) : [],
+      educationLevels: payload.educationLevels ?? [], batches: payload.batches ?? [], experience: payload.experience ?? null,
+      salary: payload.salary ?? null, openings: payload.openings ?? null, eligibilityNotes: payload.eligibilityNotes ?? null,
+      selectionProcess: payload.selectionProcess ?? [],
+    };
   },
 
   async create(ctx: CompanyContext, input: Partial<EmployerSubmissionInput>, actor: Actor, context: Ctx) {
@@ -154,11 +178,12 @@ export const employerSubmissionService = {
     const s = await loadScoped(ctx, id);
     if (!EDITABLE.includes(s.status)) throw ApiError.conflict('This submission is with the reviewer and cannot be edited right now.');
     const patch = payloadFrom(input);
-    const doc = await JobSubmission.findById(id);
-    if (!doc) throw ApiError.notFound('Submission');
-    // The stored payload is a typed subdocument; Mongoose accepts each field by its path.
-    for (const [k, v] of Object.entries(patch)) doc.set(`payload.${k}`, v);
-    await doc.save();
+    const doc = await JobSubmission.findOneAndUpdate(
+      { _id: id, company: ctx.companyId, status: s.status, updatedAt: s.updatedAt },
+      { $set: Object.fromEntries(Object.entries(patch).map(([name, value]) => ['payload.' + name, value])) },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!doc) throw ApiError.conflict('The submission changed while you were editing it. Reload before saving.');
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: 'submission.update', resource: { type: 'JobSubmission', id }, changes: { after: { fields: Object.keys(patch) } }, metadata: { companyId: ctx.companyId }, context });
     return toDto(doc.toObject() as unknown as SubRow);
   },
@@ -170,7 +195,10 @@ export const employerSubmissionService = {
     const company = await Company.findById(ctx.companyId).select('name').lean<{ name: string }>();
     const problems = submissionProblems(s.payload, company?.name ?? '');
     if (problems.length) throw new ApiError(422, 'VALIDATION_ERROR', 'This listing is not ready for review yet.', problems.map((message) => ({ path: 'listing', message })));
-    await JobSubmission.updateOne({ _id: id }, { $set: { status: 'submitted' } });
+    const submitted = await JobSubmission.updateOne({ _id: id, company: ctx.companyId, status: s.status, updatedAt: s.updatedAt }, {
+      $set: { status: 'submitted', submittedAt: new Date(), reviewNotes: null, reviewedBy: null, reviewedAt: null },
+    });
+    if (!submitted.matchedCount) throw ApiError.conflict('The submission changed. Reload before sending it for review.');
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: 'submission.submit', resource: { type: 'JobSubmission', id }, changes: { before: { status: s.status }, after: { status: 'submitted' } }, metadata: { companyId: ctx.companyId }, context });
     return this.get(ctx, id);
   },
@@ -179,12 +207,15 @@ export const employerSubmissionService = {
   async duplicate(ctx: CompanyContext, id: string, actor: Actor, context: Ctx) {
     const s = await loadScoped(ctx, id);
     const source = await JobSubmission.findById(id).select('contact').lean<{ contact: { name: string; email: string; phone: string | null } }>();
-    const copyPayload = { ...s.payload, title: s.payload.title ? `Copy of ${s.payload.title}`.slice(0, 150) : '' };
+    const title = s.payload.title ?? '';
+    const copyPayload = { ...s.payload, title: title && s.status !== 'rejected' ? `Copy of ${title}`.slice(0, 150) : title };
     const doc = await new JobSubmission({
       submittedBy: { kind: 'Employer', id: actor.id },
       contact: source!.contact,
       company: ctx.companyId,
       status: 'draft',
+      previousSubmission: id,
+      previousPayload: s.payload,
       payload: copyPayload,
     }).save();
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: 'submission.duplicate', resource: { type: 'JobSubmission', id: doc._id }, changes: { after: { copiedFrom: id } }, metadata: { companyId: ctx.companyId }, context });
@@ -198,7 +229,8 @@ export const employerSubmissionService = {
   async listingAction(ctx: CompanyContext, submissionId: string, action: 'pause' | 'resume' | 'close', actor: Actor, context: Ctx) {
     const s = await loadScoped(ctx, submissionId);
     if (!s.job) throw ApiError.conflict('This submission has no live listing.');
-    const job = await Job.findOne({ _id: s.job, company: ctx.companyId }).select('status lastDateToApply').lean<{ _id: Types.ObjectId; status: string; lastDateToApply: Date | null }>();
+    const job = await Job.findOne({ _id: s.job, company: ctx.companyId }).select('status lastDateToApply deadlineHasTime updatedAt')
+      .lean<{ _id: Types.ObjectId; status: JobStatus; lastDateToApply: Date | null; deadlineHasTime?: boolean; updatedAt: Date }>();
     if (!job) throw ApiError.notFound('Listing');
     const permission: CompanyPermission = action === 'close' ? 'jobs:close' : 'jobs:pause';
     if (!ctx.permissions.includes(permission)) throw ApiError.forbidden('Your role in this company cannot change listings.');
@@ -210,10 +242,11 @@ export const employerSubmissionService = {
     };
     const rule = rules[action];
     if (!rule.from.includes(job.status)) throw ApiError.conflict(`A listing that is ${job.status} cannot be ${action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'closed'}.`);
-    if (action === 'resume' && job.lastDateToApply && new Date(job.lastDateToApply) < startOfTodayIST()) {
+    if (action === 'resume' && jobDeadlinePassed(job.lastDateToApply, job.deadlineHasTime)) {
       throw ApiError.conflict('The application deadline has passed. Duplicate the listing and submit a new deadline for review.');
     }
-    await Job.updateOne({ _id: job._id }, { $set: { status: rule.to } });
+    const changed = await Job.updateOne({ _id: job._id, status: job.status, updatedAt: job.updatedAt }, { $set: { status: rule.to } });
+    if (!changed.matchedCount) throw ApiError.conflict('The listing changed. Reload before trying again.');
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: `listing.${action}`, resource: { type: 'Job', id: job._id }, changes: { before: { status: job.status }, after: { status: rule.to } }, metadata: { companyId: ctx.companyId, submissionId }, context });
     return { jobId: String(job._id), status: rule.to };
   },
@@ -239,7 +272,7 @@ export const employerSubmissionService = {
       days,
       submissions: {
         draft: sub.draft ?? 0,
-        submitted: sub.submitted ?? 0,
+        submitted: (sub.submitted ?? 0) + (sub.pending ?? 0),
         underReview: sub.under_review ?? 0,
         changesRequested: sub.changes_requested ?? 0,
         approved: sub.approved ?? 0,
@@ -247,7 +280,7 @@ export const employerSubmissionService = {
         rejected: sub.rejected ?? 0,
         expired: sub.expired ?? 0,
       },
-      pendingApprovals: (sub.submitted ?? 0) + (sub.under_review ?? 0),
+      pendingApprovals: (sub.submitted ?? 0) + (sub.pending ?? 0) + (sub.under_review ?? 0),
       listings: { published: job.published ?? 0, paused: job.draft ?? 0, expired: job.expired ?? 0, closed: job.closed ?? 0 },
       engagement: {
         views,
@@ -261,7 +294,10 @@ export const employerSubmissionService = {
   /** Activity recorded for one submission: who created, edited, submitted, or changed the listing. */
   async activity(ctx: CompanyContext, submissionId: string) {
     await loadScoped(ctx, submissionId);
-    const rows = await AuditLog.find({ 'resource.id': submissionId }).sort({ createdAt: -1 }).limit(50).lean<{ action: string; actor: { email: string | null; kind: string }; createdAt: Date }[]>();
-    return rows.map((r) => ({ action: r.action, actor: r.actor.email ?? r.actor.kind, createdAt: new Date(r.createdAt).toISOString() }));
+    const rows = await AuditLog.find({ 'resource.type': 'JobSubmission', 'resource.id': submissionId }).sort({ createdAt: -1 }).limit(50)
+      .select('action actor.kind createdAt changes.after.reviewNotes')
+      .lean<{ action: string; actor: { kind: string }; changes?: { after?: { reviewNotes?: string | null } }; createdAt: Date }[]>();
+    return rows.map((r) => ({ action: r.action, actor: r.actor.kind === 'Admin' ? 'Staff reviewer' : r.actor.kind,
+      note: r.changes?.after?.reviewNotes ?? null, createdAt: new Date(r.createdAt).toISOString() }));
   },
 };

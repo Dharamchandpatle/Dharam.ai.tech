@@ -1,5 +1,5 @@
 import type { ActorModel } from '@jobsetu/shared';
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 import { logger } from '../config/logger';
 import { Admin, AuditLog } from '../models';
 
@@ -41,12 +41,12 @@ export function sanitizeForAudit(value: unknown, depth = 0): unknown {
   );
 }
 
-/** Appends to the immutable audit trail. Failures are logged, never thrown into the caller's flow. */
-export async function recordAudit(entry: AuditEntry): Promise<void> {
+/** Transactional callers commit the audit entry with the decision. Other callers retain best-effort logging. */
+export async function recordAudit(entry: AuditEntry, session?: ClientSession): Promise<void> {
   try {
     let role = entry.actor.role ?? null;
     if (!role && entry.actor.kind === 'Admin' && entry.actor.id) {
-      const staff = await Admin.findById(entry.actor.id).select('role').populate<{ role: { slug: string } }>('role', 'slug').lean();
+      const staff = await Admin.findById(entry.actor.id).session(session ?? null).select('role').populate<{ role: { slug: string } }>('role', 'slug').lean();
       role = staff?.role?.slug ?? null;
     }
     await new AuditLog({
@@ -60,8 +60,9 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
       ip: entry.context?.ip ?? null,
       userAgent: entry.context?.userAgent?.slice(0, 500) ?? null,
       requestId: entry.context?.requestId ?? null,
-    }).save();
+    }).save({ session });
   } catch (err) {
     logger.error({ err, action: entry.action }, 'Failed to write audit log');
+    if (session) throw err;
   }
 }

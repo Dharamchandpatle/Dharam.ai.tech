@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/admin/admin-shell';
 import { CompanyForm } from '@/components/admin/company-form';
 import type { ManagedCompany } from '@/components/admin/company-form-fields';
 import { JobCatalogPicker } from '@/components/admin/job-catalog-picker';
+import { EmptyState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -104,7 +105,8 @@ export function CompanyEditorPage({ create = false, smartImport = false }: { cre
 }
 
 interface Verification {
-  id: string; name: string; status: string; officialEmail: string | null; website: string | null; requestedAt: string | null; note: string | null;
+  id: string; name: string; slug: string; status: string; officialEmail: string | null; officialPhone: string | null;
+  website: string | null; requestedAt: string | null; requestNote: string | null; note: string | null; reviewedAt: string | null; reviewer: string | null;
 }
 
 export function CompanyVerificationsPage() {
@@ -113,27 +115,37 @@ export function CompanyVerificationsPage() {
   const status = params.get('status') ?? 'requested';
   const list = useQuery({ queryKey: ['admin', 'company-verifications', status, page], queryFn: () => api.list<Verification>('/company-verifications', { status, page }) });
   return <>
-    <PageHeader title="Company verification" description="Review requests submitted by employers." />
+    <PageHeader title="Company verification" description="Review employer-provided identity evidence before awarding a public company verification badge."
+      actions={can('report:read') ? <Button variant="outline" asChild><Link to="/admin/review?tab=company-reports">Company reports</Link></Button> : undefined} />
     <Select aria-label="Review status" className="mb-4 w-auto" value={status} onChange={(event) => setFilter('status', event.target.value)}>
       <option value="requested">Pending requests</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
     </Select>
-    <QueryContent query={list}>{list.data && <>
+    <QueryContent query={list}>{list.data && (list.data.items.length ? <>
       <AdminTable title="Verification requests" rows={list.data.items} columns={[
-        { name: 'Company', render: (row) => <>{row.name}<p className="text-muted-foreground">{row.website}</p></> },
-        { name: 'Official email', render: (row) => row.officialEmail ?? '—' },
+        { name: 'Company', render: (row) => <><Link className="underline" to={'/companies/' + row.slug}>{row.name}</Link><p className="break-all text-muted-foreground">{row.website}</p></> },
+        { name: 'Evidence', render: (row) => <><p className="break-all">{row.officialEmail ?? 'Email unavailable'}</p>
+          {row.officialPhone && <p>{row.officialPhone}</p>}{row.requestNote && <p className="whitespace-pre-wrap break-words">{row.requestNote}</p>}</> },
         { name: 'Requested', render: (row) => row.requestedAt ? formatDate(row.requestedAt) : '—' },
-        { name: 'Decision', render: (row) => row.status === 'requested' && can('company:manage') ? <VerificationDecision row={row} /> : row.note ?? row.status },
+        { name: 'Decision', render: (row) => row.status === 'requested' && can('company:manage') ? <VerificationDecision row={row} /> : <>
+          <p>{row.status === 'requested' ? 'Awaiting review' : humanize(row.status)}</p>
+          {row.reviewer && <p>{row.reviewer}{row.reviewedAt && ' · ' + formatDate(row.reviewedAt)}</p>}
+          {row.note && <p className="whitespace-pre-wrap break-words">{row.note}</p>}
+        </> },
       ]} />
       <AdminPagination data={list.data.pagination} onChange={(value) => setFilter('page', String(value))} />
-    </>}</QueryContent>
+    </> : <EmptyState title="No verification requests in this status" description="Identity checks submitted by company owners appear here." />)}</QueryContent>
   </>;
 }
 
 function VerificationDecision({ row }: { row: Verification }) {
   const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const qc = useQueryClient();
-  const act = useMutation({ mutationFn: (note: string) => api.write(`/company-verifications/${row.id}/decision`, 'POST', { decision, note: note || null }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'company-verifications'] }) });
+  const act = useMutation({ mutationFn: (note: string) => api.write(`/company-verifications/${row.id}/decision`, 'POST', { decision, note: note || null, requestedAt: row.requestedAt }),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ['admin', 'company-verifications'] }),
+        qc.invalidateQueries({ queryKey: ['admin', 'company-directory'] }), qc.invalidateQueries({ queryKey: ['catalog'] }),
+        qc.invalidateQueries({ queryKey: ['jobs'] })]);
+    } });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     act.mutate(String(new FormData(event.currentTarget).get('note')).trim());

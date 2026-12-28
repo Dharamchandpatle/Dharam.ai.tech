@@ -55,6 +55,10 @@ export const jobsService = {
     ).data;
   },
 
+  applyRedirectUrl(slug: string, source: JobEventSource) {
+    return `${API_BASE}/api/v1/jobs/${encodeURIComponent(slug)}/apply/redirect?src=${encodeURIComponent(source)}`;
+  },
+
   /** Files a report for review. It is stored for the moderation team and does not change the listing by itself. */
   async reportJob(slug: string, body: JobReportInput, section: 'jobs' | 'companies' | 'articles' = 'jobs') {
     return (
@@ -90,7 +94,7 @@ export const catalogService = {
     return (await apiRequest<{ id: string; slug: string; name: string }[]>('/api/v1/skills', { signal })).data;
   },
   async company(slug: string, signal?: AbortSignal) {
-    return (await apiRequest<CompanyDetailDTO>(`/api/v1/companies/${encodeURIComponent(slug)}`, { signal })).data;
+    return (await apiRequest<CompanyDetailDTO>(`/api/v1/companies/${encodeURIComponent(slug)}`, { signal, cache: 'no-cache' })).data;
   },
   async stats(signal?: AbortSignal) {
     return (await apiRequest<PlatformStatsDTO>('/api/v1/meta/stats', { signal })).data;

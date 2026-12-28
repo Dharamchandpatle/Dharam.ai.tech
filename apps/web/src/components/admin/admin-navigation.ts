@@ -22,7 +22,6 @@ const link = (label: string, to: string, permission: string): AdminLink => ({ la
 export const ADMIN_GROUPS: AdminGroup[] = [
   { label: 'Overview', icon: LayoutDashboardIcon, links: [
     link('Dashboard', '/admin', 'analytics:read'), link('Activity feed', '/admin/audit', 'audit_log:read'),
-    link('Quick actions', '/admin?view=actions', 'analytics:read'),
     link('Notifications', '/admin/notifications', 'notification:read'),
   ] },
   { label: 'Job management', icon: BriefcaseIcon, links: [
@@ -42,19 +41,20 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { ...link('AI Company Import', '/admin/companies/ai-import', 'ai:extract_company'), alsoRequires: 'company:update' },
     link('Verified companies', '/admin/companies?verified=true', 'company:read'), link('Pending verification', '/admin/company-verifications', 'company:read'),
     link('Featured companies', '/admin/companies?featured=true', 'company:read'),
-    link('Company reports', '/admin/review?tab=reports&targetType=Company', 'report:read'),
+    link('Company reports', '/admin/review?tab=company-reports', 'report:read'),
   ] },
   { label: 'User management', icon: UsersIcon, links: [
     link('All users', '/admin/people', 'user:read'), link('Active users', '/admin/people?status=active', 'user:read'),
+    link('Pending users', '/admin/people?status=pending', 'user:read'),
     link('Suspended users', '/admin/people?status=suspended', 'user:read'), link('Verified users', '/admin/people?verified=true', 'user:read'),
     link('User activity', '/admin/activity?kind=User', 'audit_log:read'),
   ] },
   { label: 'Employer management', icon: Building2Icon, links: [
     link('All employers', '/admin/employers', 'employer:read'), link('Employer applications', '/admin/employers?status=pending', 'employer:read'),
-    link('Employer verification', '/admin/company-verifications', 'company:read'), link('Employer job submissions', '/admin/review?tab=submissions&source=Employer', 'submission:read'),
+    link('Company verification', '/admin/company-verifications', 'company:read'), link('Employer job submissions', '/admin/review?tab=submissions&source=Employer', 'submission:read'),
     link('Employer activity', '/admin/activity?kind=Employer', 'audit_log:read'),
   ] },
-  { label: 'Taxonomy', icon: FolderTreeIcon, links: [
+  { label: 'Categories & Filters', icon: FolderTreeIcon, links: [
     link('Job categories', '/admin/taxonomy/categories', 'category:read'), link('Skills', '/admin/taxonomy/skills', 'skill:read'),
     link('Locations', '/admin/taxonomy/locations', 'location:read'),
     link('Countries', '/admin/taxonomy/locations?type=country', 'location:read'), link('States', '/admin/taxonomy/locations?type=state', 'location:read'),
@@ -112,11 +112,17 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   ] },
 ];
 
-export const ADMIN_ACTIONS = [
-  link('Create job', '/admin/jobs/new', 'job:create'), link('Add company', '/admin/companies/new', 'company:manage'),
-  link('Create article', '/admin/articles/new', 'article:create'), link('Create announcement', '/admin/announcements/new', 'notification:create'),
-  link('Edit banners', '/admin/content/edit/banners', 'setting:configure'), link('Import jobs', '/admin/imports?tab=upload', 'import:import'),
-  link('Manage reports', '/admin/review?tab=reports', 'report:read'), link('Invite staff', '/admin/staff/new', '*:manage'),
+export const ADMIN_ACTIONS: (AdminLink & { description: string })[] = [
+  { ...link('Create job', '/admin/jobs/new', 'job:create'), description: 'Enter a new job listing.' },
+  { ...link('Add company', '/admin/companies/new', 'company:manage'), description: 'Create a company profile.' },
+  { ...link('AI Import', '/admin/jobs/ai-import', 'ai:extract_job'), alsoRequires: 'job:create', description: 'Extract job details into a draft for review.' },
+  { ...link('Review submissions', '/admin/review?tab=submissions', 'submission:read'), description: 'Open the job submission review queue.' },
+  { ...link('Create article', '/admin/articles/new', 'article:create'), description: 'Write an article or hiring update.' },
+  { ...link('Create announcement', '/admin/announcements/new', 'notification:create'), description: 'Draft a message for site users.' },
+  { ...link('Edit banners', '/admin/content/edit/banners', 'setting:configure'), alsoRequires: 'setting:read', description: 'Update banners and promotions.' },
+  { ...link('Import jobs', '/admin/imports?tab=upload', 'import:import'), description: 'Preview a CSV or Excel upload.' },
+  { ...link('Manage reports', '/admin/review?tab=reports', 'report:read'), description: 'Triage reports submitted by readers.' },
+  { ...link('Invite staff', '/admin/staff/new', '*:manage'), description: 'Invite someone to the admin console.' },
 ];
 
 export const ADMIN_HEADER_LINKS = {

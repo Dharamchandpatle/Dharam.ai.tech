@@ -64,7 +64,7 @@ export const adminJobListQuerySchema = paginationQuerySchema.extend({
   company: objectIdSchema.optional(),
   featured: booleanQuery,
   queue: z.enum(['scheduled', 'closing_soon']).optional(),
-  source: z.enum(['admin', 'employer', 'submission', 'import']).optional(),
+  source: z.enum(['admin', 'employer', 'submission', 'import', 'ai']).optional(),
   sort: z.enum(ADMIN_JOB_SORTS).default('updated'),
   dir: z.enum(['asc', 'desc']).default('desc'),
 });
@@ -90,7 +90,10 @@ export const adminJobUpdateSchema = z
       .nullable(),
     applyEmail: z.string().trim().toLowerCase().email().max(254).nullable(),
     lastDateToApply: z.string().datetime({ offset: true }).nullable(),
+    companyId: objectIdSchema,
     categoryId: objectIdSchema.nullable(),
+    locationIds: z.array(objectIdSchema).max(20),
+    skillIds: z.array(objectIdSchema).max(30),
     isUrgent: z.boolean(),
   })
   .extend(adminJobDetailsSchema.shape)
@@ -154,17 +157,21 @@ export const adminSubmissionListQuerySchema = paginationQuerySchema.extend({
 });
 
 export const adminSubmissionDecisionSchema = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('start_review'), expectedUpdatedAt: z.string().datetime().optional() }),
   z.object({
     decision: z.literal('approve'),
+    expectedUpdatedAt: z.string().datetime().optional(),
     /** Required when the submission is not already linked to a company. */
     companyId: objectIdSchema.optional(),
   }),
   z.object({
     decision: z.literal('reject'),
+    expectedUpdatedAt: z.string().datetime().optional(),
     reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(500),
   }),
   z.object({
     decision: z.literal('request_changes'),
+    expectedUpdatedAt: z.string().datetime().optional(),
     note: z.string().trim().min(5, 'Say what needs changing, at least 5 characters').max(1000),
   }),
 ]);
@@ -173,12 +180,14 @@ export type AdminSubmissionDecisionInput = z.input<typeof adminSubmissionDecisio
 export const adminReportListQuerySchema = paginationQuerySchema.extend({
   status: csvList(z.enum(REPORT_STATUSES)),
   targetType: z.enum(REPORT_TARGETS).optional(),
+  scope: z.literal('content').optional(),
   reason: z.enum(REPORT_REASONS).optional(),
 });
 
 export const adminReportTriageSchema = z
   .object({
     status: z.enum(REPORT_STATUSES),
+    expectedUpdatedAt: z.string().datetime().optional(),
     resolutionNote: z.string().trim().max(2000).nullable().optional(),
     /** Closes the reported listing as part of resolving the report. Only meaningful for Job reports. */
     closeListing: z.boolean().optional(), archiveArticle: z.boolean().optional(), assignee: objectIdSchema.optional(),

@@ -84,7 +84,10 @@ export function RedirectsPage() {
  */
 export function AdminSeoPage() {
   const [params] = useSearchParams();
+  const { can } = useAdminPerms();
   const section = params.get('section');
+  const qc = useQueryClient();
+  const refreshSitemaps = useMutation({ mutationFn: () => adminContentService.refreshSitemaps(), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'seo', 'overview'] }) });
   const overview = useQuery({ queryKey: ['admin', 'seo', 'overview'], queryFn: ({ signal }) => adminContentService.seoOverview(signal) });
   useEffect(() => {
     if (!overview.isSuccess || (section !== 'sitemaps' && section !== 'metadata' && section !== 'links')) return;
@@ -140,7 +143,14 @@ export function AdminSeoPage() {
 
       <section aria-labelledby="sitemaps-heading" className="mt-8">
         <h2 id="sitemaps-heading" className="mb-3 text-lg font-semibold"><span id="seo-sitemaps" className="scroll-mt-20">Sitemaps</span></h2>
-        <p className="mb-3 text-sm text-muted-foreground">Generated at {dateText(d.sitemapsGeneratedAt)}. Each kind is cached for ten minutes.</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <p>Last generated {dateText(d.sitemapsGeneratedAt)} · {d.sitemapTotalUrls} total public URLs. Sitemap results are cached for ten minutes per server.</p>
+          <div className="flex items-center gap-3">
+            <a className="text-primary hover:underline" href="/api/v1/seo/sitemap.xml" target="_blank" rel="noreferrer">Open public sitemap</a>
+            {can('setting:configure') && <Button size="sm" variant="outline" disabled={refreshSitemaps.isPending} onClick={() => refreshSitemaps.mutate()}>{refreshSitemaps.isPending ? 'Refreshing…' : 'Refresh sitemap'}</Button>}
+          </div>
+        </div>
+        <MutationFeedback error={refreshSitemaps.error} message={refreshSitemaps.isSuccess ? `Sitemap refreshed at ${dateText(refreshSitemaps.data.generatedAt)}.` : null} />
         <Card>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -154,13 +164,18 @@ export function AdminSeoPage() {
               <tbody>
                 {d.sitemaps.map((s) => (
                   <tr key={s.kind} className="border-b border-border last:border-0">
-                    <td className="px-4 py-3">{KIND_LABEL[s.kind] ?? s.kind}</td>
+                    <td className="px-4 py-3">{s.urls > 0 ? <a className="text-primary hover:underline" href={`/api/v1/seo/sitemaps/${s.kind}`} target="_blank" rel="noreferrer">{KIND_LABEL[s.kind] ?? s.kind}</a> : KIND_LABEL[s.kind] ?? s.kind}</td>
                     <td className="px-4 py-3 tabular-nums">{s.urls}</td>
                     <td className="px-4 py-3 tabular-nums">{s.files}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="border-t border-border p-4 text-sm text-muted-foreground">
+            {d.sitemaps.filter(row => ['categories', 'locations', 'skills'].includes(row.kind)).every(row => row.urls === 0)
+              ? `No category, location or skill landing pages currently meet the ${d.indexing.landingMinJobs}-live-job indexing threshold. These pages are only included when a real public route has enough live jobs; no empty taxonomy URLs are generated.`
+              : `Category, location and skill pages appear only when their public route has at least ${d.indexing.landingMinJobs} live jobs.`}
           </div>
         </Card>
       </section>

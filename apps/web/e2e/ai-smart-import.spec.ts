@@ -26,10 +26,10 @@ test('extracts a pasted post, creates an explicitly confirmed skill and publishe
   await expect(page.getByRole('heading', { name: /Extraction results/ })).toBeVisible();
   await expect(page.getByLabel('Job title', { exact: true })).toHaveValue(title);
   await expect(page.getByLabel('Work mode', { exact: true })).toHaveValue('remote');
-  await expect(page.locator('select[name="locationIds"] option:checked')).toContainText('Orchid Bay');
+  await expect(page.getByRole('list', { name: 'Selected locations' })).toContainText('Orchid Bay');
   await expect(page.locator('input[name="title"]')).toHaveAttribute('data-ai-state', 'extracted');
-  await expect(page.getByLabel('Application deadline (IST)', { exact: true })).toHaveValue('2031-06-15');
-  await expect(page.getByLabel('Application deadline time (IST, optional)', { exact: true })).toHaveValue('06:45:12.435');
+  await expect(page.getByLabel('Application deadline date', { exact: true })).toHaveValue('2031-06-15');
+  await expect(page.getByLabel('Application deadline time', { exact: true })).toHaveValue('06:45:12.435');
   const before = await page.request.get('/api/v1/admin/jobs?q=' + encodeURIComponent(title));
   expect((await before.json()).data).toEqual([]);
 
@@ -39,7 +39,7 @@ test('extracts a pasted post, creates an explicitly confirmed skill and publishe
   await catalog.getByLabel('Confirm creation of this catalog record').check();
   await catalog.getByRole('button', { name: 'Create and select' }).click();
   await expect(catalog).toBeHidden();
-  await expect(page.locator('select[name="skillIds"] option:checked')).toHaveText('Evidence Review QA');
+  await expect(page.getByRole('list', { name: 'Selected skills' })).toContainText('Evidence Review QA');
 
   await page.getByRole('button', { name: 'Preview job' }).click();
   const preview = page.getByRole('dialog', { name: 'Job preview' });
@@ -116,4 +116,49 @@ test('schedules an extracted job and keeps it off public listings until publicat
   const visible = await page.request.get('/api/v1/jobs?q=' + query);
   expect((await visible.json()).data).not.toContainEqual(expect.objectContaining({ slug: job.slug }));
   expect((await page.request.get('/api/v1/jobs/' + job.slug)).status()).toBe(404);
+});
+
+test('creates and edits a manual draft with keyboard catalog selection, batches and deadline clearing', async ({ page }) => {
+  const title = 'Manual Catalog Designer';
+  await page.goto('/admin/jobs/new');
+  await page.getByLabel('Job title', { exact: true }).fill(title);
+  await page.getByLabel('Description', { exact: true }).fill('Design reviewed catalog workflows and maintain source records for the hiring team.');
+  await page.getByLabel('Experience level', { exact: true }).selectOption('entry');
+  await page.getByRole('button', { name: 'Company', exact: true }).press('ArrowDown');
+  const companySearch = page.getByRole('combobox', { name: 'Search company' });
+  await companySearch.fill('Orchid');
+  await expect(page.getByRole('option', { name: 'Orchid Evidence Labs', exact: true })).toBeVisible();
+  await companySearch.press('ArrowDown');
+  await companySearch.press('Enter');
+  await expect(page.getByRole('list', { name: 'Selected company' })).toContainText('Orchid Evidence Labs');
+  await page.getByRole('button', { name: 'Graduation batches', exact: true }).click();
+  const yearSearch = page.getByRole('combobox', { name: 'Search graduation batches' });
+  await yearSearch.fill('202');
+  await page.getByRole('option', { name: '2026', exact: true }).click();
+  await page.getByRole('option', { name: '2027', exact: true }).click();
+  await yearSearch.press('Escape');
+  const noDeadline = page.getByLabel('No deadline', { exact: true });
+  if (await noDeadline.isChecked()) await noDeadline.uncheck();
+  await page.getByLabel('Application deadline date', { exact: true }).fill('2032-04-05');
+  await page.getByLabel('Application deadline time', { exact: true }).fill('18:30');
+  await page.getByText('Advanced SEO', { exact: true }).click();
+  await expect(page.getByText(title + ' at Orchid Evidence Labs', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Suggest with Gemini', exact: true }).click();
+  await page.getByRole('button', { name: 'Use suggestion in empty fields' }).click();
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(page).toHaveURL(/\/admin\/jobs\?status=draft$/);
+  await page.getByRole('button', { name: 'Edit ' + title, exact: true }).click();
+  await expect(page.getByLabel('Application deadline time', { exact: true })).toHaveValue(/^18:30/);
+  await expect(page.getByRole('list', { name: 'Selected graduation batches' })).toContainText('2027');
+  await page.getByRole('button', { name: 'Remove 2026', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear deadline' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible();
+  const list = await page.request.get('/api/v1/admin/jobs?q=' + encodeURIComponent(title));
+  const { data: [row] } = await list.json();
+  const result = await page.request.get('/api/v1/admin/jobs/' + row.id);
+  expect((await result.json()).data).toMatchObject({
+    batches: [2027], lastDateToApply: null, companyName: 'Orchid Evidence Labs',
+    seo: { metaTitle: title + ' at Orchid Evidence Labs' },
+  });
 });

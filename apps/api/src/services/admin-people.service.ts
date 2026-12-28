@@ -1,6 +1,6 @@
 import type { AccountStatus, AdminAuditQuery, AdminEmployerListQuery, AdminEmployerStatusInput, AdminStaffRoleInput, AdminStatusChangeInput, AdminUserListQuery, AdminUserProfile, StaffInviteInput } from '@jobsetu/shared';
 import type { Types } from 'mongoose';
-import { AccountActivity, Admin, AuditLog, Employer, JobAlert, Permission, Role, SavedJob, Session, User } from '../models';
+import { AccountActivity, Admin, AuditLog, CompanyMember, Employer, JobAlert, Permission, Role, SavedJob, Session, User } from '../models';
 import { ApiError } from '../utils/api-error';
 import { hasPermission } from '../utils/permissions';
 import { buildPagination, skipFor } from '../utils/pagination';
@@ -105,13 +105,26 @@ export const adminPeopleService = {
     }
     const [rows, total] = await Promise.all([
       Employer.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skipFor(query.page, query.limit)).limit(query.limit)
-        .select('name email status companyName emailVerifiedAt lastLoginAt createdAt reviewDecision').lean(),
+        .select('name email status companyName designation emailVerifiedAt lastLoginAt createdAt reviewDecision reviewedAt').lean(),
       Employer.countDocuments(filter),
     ]);
+    const memberships = rows.length ? await CompanyMember.find({ employer: { $in: rows.map((row) => row._id) }, removedAt: null })
+      .select('employer role company').populate('company', 'name slug isVerified').sort({ createdAt: 1, _id: 1 })
+      .lean<{ employer: Types.ObjectId; role: string; company: { _id: Types.ObjectId; name: string; slug: string; isVerified: boolean } | null }[]>() : [];
+    const companies = new Map<string, { id: string; name: string; slug: string; verified: boolean; role: string }[]>();
+    for (const membership of memberships) {
+      if (!membership.company) continue;
+      const key = String(membership.employer);
+      const list = companies.get(key) ?? [];
+      const company = membership.company;
+      list.push({ id: String(company._id), name: company.name, slug: company.slug, verified: Boolean(company.isVerified), role: membership.role });
+      companies.set(key, list);
+    }
     return {
       items: rows.map((row) => ({
         id: String(row._id), name: row.name, email: row.email, status: row.reviewDecision === 'rejected' ? 'rejected' : row.status, companyName: row.companyName,
         emailVerified: Boolean(row.emailVerifiedAt), lastLoginAt: row.lastLoginAt, createdAt: row.createdAt,
+        designation: row.designation ?? null, companies: companies.get(String(row._id)) ?? [], reviewedAt: row.reviewedAt ?? null,
       })),
       pagination: buildPagination(query.page, query.limit, total),
     };
@@ -302,6 +315,7 @@ export const adminPeopleService = {
     const target = await Admin.findById(targetId).select('status role');
     if (!target) throw ApiError.notFound('Staff account');
     if (target.status === input.status) throw ApiError.conflict(`This staff account is already ${input.status}.`);
+    if (target.status === 'pending' && input.status === 'active') throw ApiError.conflict('The staff member must finish activation using their invitation.');
     const role = await Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>();
     if (!role) throw ApiError.conflict('The assigned role is unavailable.');
     checkStaffAuthority(role, actor);
@@ -319,7 +333,7 @@ export const adminPeopleService = {
     return { id: targetId, status: input.status };
   },
 
-  async revokeStaffSessions(id: string, actor: StaffActor) {
+  async revokeStaffSessions(id: string, actor: StaffActor, context?: RequestContextLite) {
     const target = await Admin.findById(id).select('role').lean();
     if (!target) throw ApiError.notFound('Staff account');
     const role = await Role.findById(target.role).populate('permissions', 'key').lean<StaffRole>();
@@ -328,8 +342,9 @@ export const adminPeopleService = {
     await Admin.db.transaction(async session => {
       if (!(await Admin.updateOne({ _id: id, role: target.role }, { $inc: { credentialVersion: 1 } }, { session })).matchedCount) throw ApiError.conflict('The staff role changed.');
       await Session.updateMany({ accountModel: 'Admin', account: id, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'logout_all' } }, { session });
+      await recordAudit({ actor: { kind: 'Admin', id: actor.id, email: actor.email, role: actor.roleSlug }, action: 'staff.revoke_sessions',
+        resource: { type: 'Admin', id }, context }, session);
     });
-    await recordAudit({ actor: { kind: 'Admin', id: actor.id }, action: 'staff.revoke_sessions', resource: { type: 'Admin', id } });
   },
   async getStaff(id: string) {
     const row = await Admin.findById(id)

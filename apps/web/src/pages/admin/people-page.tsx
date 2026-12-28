@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/form-controls';
 import { useAdminPerms } from '@/hooks/use-admin-perms';
+import { useAuth } from '@/contexts/auth-context';
 import { formatDate } from '@/lib/format';
 import { adminService, type AdminUser, type RoleRow, type StaffMember } from '@/services/admin.service';
 import { ApiRequestError } from '@/services/api-client';
@@ -21,14 +22,15 @@ const ROLE_OPTIONS = ['super_admin', 'admin', 'job_manager', 'editor', 'moderato
 export default function PeoplePage() {
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
-  const tab = requestedTab === 'staff' || requestedTab === 'roles' ? 'staff' : 'users';
   const { can } = useAdminPerms();
+  const tab = requestedTab === 'staff' || requestedTab === 'roles' || (!can('user:read') && (can('admin:read') || can('role:read'))) ? 'staff' : 'users';
   const setTab = (t: 'users' | 'staff') => setParams({ tab: t }, { replace: true });
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <>
-      <PageHeader title="People & access" description="Job seekers and staff. Every change is recorded in the audit log." />
+      <PageHeader title="People & access" description="Job seekers use the public job workspace. Staff use the admin console with permissions assigned through roles."
+        actions={can('employer:read') ? <Button asChild variant="outline"><Link to="/admin/employers">Employer accounts</Link></Button> : undefined} />
       {notice && <p role="status" className="mb-4 rounded-md border border-border bg-card px-4 py-2.5 text-sm">{notice}</p>}
       <div role="tablist" aria-label="People" className="mb-5 flex gap-1 border-b border-border">
         {[{ id: 'users', label: 'Job seekers', show: can('user:read') }, { id: 'staff', label: 'Staff & roles', show: can('admin:read') || can('role:read') }]
@@ -42,6 +44,7 @@ export default function PeoplePage() {
       {tab === 'users' && can('user:read') && <Users onNotice={setNotice} />}
       {tab === 'staff' && (can('admin:read') || can('role:read')) && (
         <div className="space-y-8">
+          <p className="text-sm text-muted-foreground">Staff include analysts, moderators, editors, job managers and administrators. Administrators have broader permissions through their role. Super Admin is the protected role with full access.</p>
           {can('admin:read') && <StaffList onNotice={setNotice} />}
           {can('role:read') && <RoleMatrix onNotice={setNotice} />}
         </div>
@@ -105,6 +108,7 @@ function Users({ onNotice }: { onNotice: (m: string) => void }) {
                 <th scope="col" className="px-4 py-2.5 font-medium">Email</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Joined</th>
+                <th scope="col" className="px-4 py-2.5 font-medium">Last sign-in</th>
                 <th scope="col" className="px-4 py-2.5 font-medium"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -142,6 +146,7 @@ function UserRow({ user, canEdit, onDone }: { user: AdminUser; canEdit: boolean;
         {!user.emailVerified && <span className="ml-2 text-xs text-muted-foreground">email not verified</span>}
       </td>
       <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{formatDate(user.createdAt)}</td>
+      <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'}</td>
       <td className="px-4 py-3">
         {canEdit && user.status !== 'pending' && (
           user.status === 'suspended' ? (
@@ -249,15 +254,18 @@ export function UserProfilePage() {
 }
 
 function StaffList({ onNotice }: { onNotice: (m: string) => void }) {
+  const { account } = useAuth();
   const staff = useQuery({ queryKey: ['admin', 'staff'], queryFn: () => adminService.staff() });
-  const roles = useQuery({ queryKey: ['admin', 'roles'], queryFn: () => adminService.roles(), enabled: true });
   const { can } = useAdminPerms();
+  const roles = useQuery({ queryKey: ['admin', 'roles'], queryFn: () => adminService.roles(), enabled: can('role:read') });
+  const activeOwners = staff.data?.filter((member) => member.role?.slug === 'super_admin' && member.status === 'active').length ?? 0;
   const qc = useQueryClient();
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'staff'] });
   return (
     <section aria-labelledby="staff-h" className="space-y-3">
       <h2 id="staff-h" className="font-semibold">Staff accounts</h2>
-      <p className="text-sm text-muted-foreground">Changing a role ends that person’s sessions. The new permissions apply straight away, and nobody can change their own role.</p>
+      <p className="text-sm text-muted-foreground">New staff accept an email invitation to activate their account. Changing someone’s role ends their current sessions.</p>
+      {can('*:manage') && <Button variant="outline" size="sm" asChild><Link to="/admin/staff/new">Invite staff</Link></Button>}
       {staff.isError && <ErrorState error={staff.error} onRetry={() => staff.refetch()} />}
       {staff.data && (
         <div className="overflow-x-auto rounded-xl border border-border">
@@ -273,7 +281,10 @@ function StaffList({ onNotice }: { onNotice: (m: string) => void }) {
             </thead>
             <tbody className="divide-y divide-border">
               {staff.data.map((s) => (
-                <StaffRow key={s.id} member={s} roleOptions={roles.data?.roles.map((r) => r.slug) ?? [...ROLE_OPTIONS]} canManage={can('admin:manage')} onDone={(m) => { onNotice(m); refresh(); }} />
+                <StaffRow key={s.id} member={s}
+                  roleOptions={(roles.data?.roles.map((r) => r.slug) ?? [...ROLE_OPTIONS]).filter((slug) => slug !== 'super_admin' || can('*:manage'))}
+                  canManage={can('admin:manage') && account?.id !== s.id && (s.role?.slug !== 'super_admin' || can('*:manage') && (s.status !== 'active' || activeOwners > 1))}
+                  onDone={(m) => { onNotice(m); refresh(); }} />
               ))}
             </tbody>
           </table>

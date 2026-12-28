@@ -3,7 +3,8 @@ import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { bootstrapDatabase } from '../src/db/bootstrap';
-import { Admin, CmsBannerMetric, CmsEntry, Company, Job, Role } from '../src/models';
+import { Admin, AuditLog, CmsBannerMetric, CmsEntry, Company, Job, Role } from '../src/models';
+import { cmsService } from '../src/services/cms.service';
 import { hashPassword } from '../src/utils/password';
 import { env } from '../src/config/env';
 import { cookieHeader, cookies, lastMailToken, PASSWORD, signUp } from './helpers';
@@ -86,6 +87,8 @@ describe('CMS release workflow', () => {
     await staff(candidate.cookie).get('/cms/home').expect(403);
     await staff(editor).put('/cms/home/draft', { version: 0, draft: home }).expect(403);
     await draft('home', 0, home).expect(200);
+    await staff(editor).post('/cms/home/actions', { version: 1, action: 'publish' }).expect(403);
+    await staff(editor).post('/cms/home/actions', { version: 1, action: 'restore', revisionId: '000000000000000000000000' }).expect(403);
     await draft('home', 0, home).expect(409);
     expect((await settings()).body.data).not.toHaveProperty(['cms.home']);
     await action('home', 1, 'publish').expect(409);
@@ -93,12 +96,65 @@ describe('CMS release workflow', () => {
     expect((await settings()).body.data['cms.home']).toEqual(home);
     await draft('home', first.version, { ...home, hero: { ...home.hero, title: 'Second homepage' } }).expect(200);
     expect((await settings()).body.data['cms.home'].hero.title).toBe('First homepage');
-    const second = await live('home', first.version + 1);
+    await action('home', first.version + 1, 'review').expect(200);
+    const returned = await action('home', first.version + 2, 'reopen', { note: 'Check the title against our editorial brief.' }).expect(200);
+    expect(returned.body.data.state).toBe('changes_requested');
+    expect(await AuditLog.exists({ action: 'cms.reopen', 'metadata.note': 'Check the title against our editorial brief.' })).toBeTruthy();
+    expect((await settings()).body.data['cms.home'].hero.title).toBe('First homepage');
+    const second = await live('home', returned.body.data.version);
     const restored = await action('home', second.version, 'restore', { revisionId: first.revisions[0]!.id }).expect(200);
     expect(restored.body.data.draft.hero.title).toBe('First homepage');
     expect((await settings()).body.data['cms.home'].hero.title).toBe('Second homepage');
     await live('home', restored.body.data.version);
     expect((await settings()).body.data['cms.home'].hero.title).toBe('First homepage');
+  });
+
+  it('keeps the ordered navigation draft private, validates duplicate destinations and renders the saved order publicly', async () => {
+    const nav = { items: [
+      { label: 'Companies', url: '/companies', enabled: true, device: 'all', children: [{ label: 'Updates', url: '/articles' }] },
+      { label: 'Jobs', url: '/jobs', enabled: true, device: 'all', children: [{ label: 'Remote', url: '/jobs/remote' }] },
+    ] };
+    const version = (await CmsEntry.findOne({ key: 'navigation' }).lean())?.version ?? 0;
+    await draft('navigation', version, nav).expect(200);
+    expect((await settings()).body.data['cms.navigation']).toBeUndefined();
+    await draft('navigation', version + 1, { items: [...nav.items, { label: 'Duplicate', url: '/jobs', enabled: true, device: 'all', children: [] }] }).expect(422);
+    const published = await live('navigation', version + 1);
+    expect((await settings()).body.data['cms.navigation'].items.map((item: { label: string }) => item.label)).toEqual(['Companies', 'Jobs']);
+    expect(published.publishedVersion).toBeGreaterThan(0);
+    expect(published.revisions[0]).toMatchObject({ action: 'publish', value: nav, editor: { email: ownerEmail } });
+  });
+
+  it('requires rejection reasons and durably schedules a single publication with cancellation and retry state', async () => {
+    const home: HomeCms = { hero: { title: 'Scheduled homepage', description: '', image: null, imageAlt: '', searchPlaceholder: '', trust: '', showStats: true, primary: null, secondary: null }, sections: [] };
+    const version = (await CmsEntry.findOne({ key: 'home' }).lean())?.version ?? 0;
+    const publicBefore = (await settings()).body.data['cms.home'];
+    await draft('home', version, home).expect(200);
+    await action('home', version + 1, 'review').expect(200);
+    await action('home', version + 2, 'reject', { note: 'Needs a source review.' }).expect(200);
+    const rejected = await CmsEntry.findOne({ key: 'home' }).orFail();
+    expect(rejected.state).toBe('rejected');
+    expect((await staff().get('/cms/home').expect(200)).body.data.reviewNote).toBe('Needs a source review.');
+    expect((await settings()).body.data['cms.home']).toEqual(publicBefore);
+    const current = rejected.version;
+    await draft('home', current, home).expect(200);
+    await action('home', current + 1, 'review').expect(200);
+    await action('home', current + 2, 'approve').expect(200);
+    await action('home', current + 3, 'schedule').expect(422);
+    const scheduledAt = new Date(Date.now() + 3_600_000).toISOString();
+    const scheduled = await action('home', current + 3, 'schedule', { scheduledAt }).expect(200);
+    expect(scheduled.body.data.scheduledAt).toBe(scheduledAt);
+    expect((await settings()).body.data['cms.home']).toEqual(publicBefore);
+    await action('home', scheduled.body.data.version, 'cancel_schedule').expect(200);
+    expect((await settings()).body.data['cms.home']).toEqual(publicBefore);
+    const again = await action('home', scheduled.body.data.version + 1, 'schedule', { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() }).expect(200);
+    await CmsEntry.updateOne({ key: 'home' }, { $set: { scheduledAt: new Date(Date.now() - 1_000) } });
+    const runs = await Promise.all([cmsService.publishDue(), cmsService.publishDue()]);
+    expect(runs.reduce((total, result) => total + result.published, 0)).toBe(1);
+    expect((await settings()).body.data['cms.home']).toEqual(home);
+    const row = await CmsEntry.findOne({ key: 'home' }).orFail();
+    expect(row.scheduleAttempts).toBe(0);
+    expect(row.scheduledAt).toBeNull();
+    expect(again.body.data.state).toBe('approved');
   });
 
   it('requires owner review for policy publication and rejects unrecognized or unsafe destinations', async () => {
@@ -111,8 +167,9 @@ describe('CMS release workflow', () => {
     await draft('cookie-policy', 3, { ...page, ownerReviewed: true }).expect(200);
     const published = await live('cookie-policy', 4);
     const nav = { items: [{ label: 'Cookies', url: '/pages/cookies-fixture', enabled: true, device: 'all', children: [] }] };
-    await draft('navigation', 0, nav).expect(200);
-    const publishedNav = await live('navigation', 1);
+    const navVersion = (await CmsEntry.findOne({ key: 'navigation' }).lean())?.version ?? 0;
+    await draft('navigation', navVersion, nav).expect(200);
+    const publishedNav = await live('navigation', navVersion + 1);
     await action('cookie-policy', published.version, 'archive').expect(409);
     await action('navigation', publishedNav.version, 'archive').expect(200);
     await action('cookie-policy', published.version, 'archive').expect(200);

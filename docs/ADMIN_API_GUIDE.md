@@ -164,7 +164,8 @@ Example staff sign-in body: `{ "email": "{{adminEmail}}", "password": "{{adminPa
 | PATCH | `/api/v1/admin/staff/:id/status` | `admin:manage` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/submissions` | `submission:read` | Controller or none | `adminSubmissionListQuerySchema` |
 | GET | `/api/v1/admin/submissions/:id` | `submission:read` | Controller or none | Controller or none |
-| POST | `/api/v1/admin/submissions/:id/decision` | `submission:approve` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/submissions/:id/decision` | `submission:read`, `submission:approve` | Controller or none | Controller or none |
+| POST | `/api/v1/admin/submissions/:id/publish` | `submission:read`, `job:publish` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/system/backups` | `*:manage` | Controller or none | Controller or none |
 | POST | `/api/v1/admin/system/backups/:name/verify` | `*:manage` | Controller or none | Controller or none |
 | GET | `/api/v1/admin/system/health` | `setting:read` | Controller or none | Controller or none |

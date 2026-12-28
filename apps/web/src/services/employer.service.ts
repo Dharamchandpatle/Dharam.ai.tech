@@ -25,7 +25,7 @@ export interface CompanyProfile {
   foundedYear: number | null;
   logoUrl: string | null;
   isVerified: boolean;
-  verification: { status: string; officialEmail: string | null };
+  verification: { status: string; officialEmail: string | null; requestedWebsite?: string | null; decisionNote?: string | null };
 }
 
 export type SubmissionStatus = 'draft' | 'submitted' | 'under_review' | 'changes_requested' | 'approved' | 'published' | 'rejected' | 'expired';
@@ -44,6 +44,20 @@ export interface EmployerSubmission {
   applyUrl: string | null;
   applyEmail: string | null;
   reviewNotes: string | null;
+  reviewedAt?: string | null;
+  reviewer?: string | null;
+  previousSubmissionId?: string | null;
+  listing?: { status: string; slug: string } | null;
+  description?: string;
+  sector?: string;
+  preferredSkillIds?: string[];
+  educationLevels?: string[];
+  batches?: number[];
+  experience?: SubmissionInput['experience'];
+  salary?: SubmissionInput['salary'];
+  openings?: number | null;
+  eligibilityNotes?: string | null;
+  selectionProcess?: string[];
   jobId: string | null;
   createdById: string | null;
   updatedAt: string;
@@ -74,9 +88,11 @@ export interface SubmissionInput {
   jobType?: string;
   workMode?: string;
   experienceLevel?: string;
+  sector?: string;
   categoryId?: string | null;
   locationIds?: string[];
   skillIds?: string[];
+  preferredSkillIds?: string[];
   educationLevels?: string[];
   batches?: number[];
   experience?: { min: number; max: number | null } | null;
@@ -126,6 +142,12 @@ export const employerService = {
 
   async submission(companyId: string, id: string): Promise<EmployerSubmission> {
     return (await apiRequest<EmployerSubmission>(`${base(companyId)}/submissions/${enc(id)}`)).data;
+  },
+
+  async reviewHistory(companyId: string, id: string) {
+    return (await apiRequest<{ action: string; actor: string; note: string | null; createdAt: string }[]>(
+      `${base(companyId)}/submissions/${enc(id)}/activity`,
+    )).data;
   },
 
   async createSubmission(companyId: string, body: SubmissionInput): Promise<EmployerSubmission> {

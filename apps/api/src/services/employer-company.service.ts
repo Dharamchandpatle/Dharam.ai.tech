@@ -77,6 +77,10 @@ export const employerCompanyService = {
       verification: {
         status: (c.verification as { status?: string } | undefined)?.status ?? 'none',
         officialEmail: (c.verification as { officialEmail?: string | null } | undefined)?.officialEmail ?? null,
+        requestedWebsite: (c.verification as { requestedWebsite?: string | null } | undefined)?.requestedWebsite ?? null,
+        decisionNote: c.verification && typeof c.verification === 'object' && 'status' in c.verification && c.verification.status === 'rejected'
+          ? (c.verification as { decisionNote?: string | null; note?: string | null }).decisionNote
+            ?? (c.verification as { note?: string | null }).note ?? null : null,
       },
     };
   },
@@ -118,9 +122,9 @@ export const employerCompanyService = {
     const doc = await Company.findById(ctx.companyId);
     if (!doc) throw ApiError.notFound('Company');
     if (doc.isVerified) throw ApiError.conflict('This company is already verified.');
-    doc.set('website', input.website);
-    doc.set('verification', {
+    const result = await Company.updateOne({ _id: doc._id, isVerified: { $ne: true }, 'verification.status': { $ne: 'requested' } }, { $set: { verification: {
       status: 'requested',
+      requestedWebsite: input.website,
       officialEmail: input.officialEmail,
       officialPhone: input.officialPhone ?? null,
       requestedBy: actor.id,
@@ -128,8 +132,9 @@ export const employerCompanyService = {
       reviewedBy: null,
       reviewedAt: null,
       note: input.note ?? null,
-    });
-    await doc.save();
+      decisionNote: null,
+    } } }, { runValidators: true });
+    if (!result.matchedCount) throw ApiError.conflict('This company already has a pending verification request or has been verified.');
     await recordAudit({ actor: { kind: 'Employer', id: actor.id, email: actor.email }, action: 'company.verification_request', resource: { type: 'Company', id: doc._id }, changes: { after: { status: 'requested', domain: webHost } }, metadata: { companyId: String(doc._id) }, context });
     return this.profile(ctx.companyId);
   },

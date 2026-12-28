@@ -7,8 +7,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { bootstrapDatabase } from '../src/db/bootstrap';
 import { seedDatabase } from '../src/db/seed';
-import { Admin, Article, Category, Company, DiscoveryEvent, Employer, Job, NotificationDelivery, Permission, Role, SchedulerRun, Skill } from '../src/models';
-import { startOfTodayIST } from '../src/repositories/job.repository';
+import { Admin, Article, Category, Company, DiscoveryEvent, Employer, Job, Location, NotificationDelivery, Permission, Role, SchedulerRun, Skill } from '../src/models';
+import { jobRepository, publicJobFilter, startOfTodayIST } from '../src/repositories/job.repository';
 import { hashPassword } from '../src/utils/password';
 import { newsletterService } from '../src/services/notifications/newsletter.service';
 import { processQueue } from '../src/services/notifications/delivery.service';
@@ -74,6 +74,15 @@ describe('admin workspaces', () => {
     await admin().patch(`/companies/${companyId}`, { logoUrl: path }).expect(200);
     const company = await admin().get(`/companies/${companyId}`).expect(200);
     expect(company.body.data.logoUrl).toBe(path);
+
+    await admin().patch(`/companies/${companyId}`, { coverUrl: path, logoUrl: null }).expect(200);
+    const companyPath = `/api/v1/companies/${company.body.data.slug}`;
+    const publicProfile = await request(app).get(companyPath).expect(200);
+    expect(publicProfile.body.data).toMatchObject({ coverUrl: path, logoUrl: null });
+    await request(app).get(publicProfile.body.data.coverUrl).expect(200).expect('Content-Type', 'image/png');
+
+    await admin().patch(`/companies/${companyId}`, { coverUrl: null, logoUrl: path }).expect(200);
+    expect((await request(app).get(companyPath).expect(200)).body.data).toMatchObject({ coverUrl: null, logoUrl: path });
   });
 
   it('records only valid public-section opens and ignores privacy opt-outs', async () => {
@@ -88,6 +97,60 @@ describe('admin workspaces', () => {
     expect((await admin().get(analytics).expect(200)).body.data).toEqual({
       total: 3, days: [{ date: today, pageOpens: 3 }], areas: [{ area: 'home', pageOpens: 2 }, { area: 'companies', pageOpens: 1 }],
     });
+  });
+
+  it('persists company cover creation, replacement and removal while keeping the logo', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kv1sAAAAASUVORK5CYII=', 'base64');
+    const upload = async (name: string) => (await request(app).post('/api/v1/admin/media').query({ name })
+      .set('Origin', origin).set('Cookie', superCookie).set('Content-Type', 'image/png').send(png).expect(201)).body.data.path as string;
+    const first = await upload('cover-first.png');
+    const second = await upload('cover-second.png');
+    const logo = 'https://example.org/company-logo.png';
+    const { body: { data: company } } = await admin().post('/companies', { name: 'CMS cover regression', logoUrl: logo, coverUrl: first }).expect(201);
+    const path = '/api/v1/companies/' + company.slug;
+    const before = await request(app).get(path).expect(200).expect('Cache-Control', 'public, no-cache');
+    expect(before.body.data).toMatchObject({ coverUrl: first, logoUrl: logo });
+    expect((await Company.findById(company.id).orFail()).cover?.url).toBe(first);
+    await request(app).get(first).expect(200).expect('Content-Type', 'image/png');
+    await admin().patch('/companies/' + company.id, { coverUrl: second }).expect(200);
+    expect(before.headers.etag).toBeTruthy();
+    const replaced = await request(app).get(path).set('If-None-Match', before.headers.etag!).expect(200);
+    expect(replaced.body.data).toMatchObject({ coverUrl: second, logoUrl: logo });
+    await request(app).get(second).expect(200).expect('Content-Type', 'image/png');
+    await admin().patch('/companies/' + company.id, { coverUrl: null }).expect(200);
+    expect((await request(app).get(path).expect(200)).body.data).toMatchObject({ coverUrl: null, logoUrl: logo });
+  });
+
+  it('edits catalog references and batches, filters by their persisted values and expires timed jobs', async () => {
+    const company = await Company.create({ name: 'Clockwork Catalog Labs', slug: 'clockwork-catalog-labs' });
+    const category = await Category.create({ name: 'Clockwork Engineering', slug: 'clockwork-engineering' });
+    const location = await Location.create({ name: 'Clockwork City', slug: 'clockwork-city' });
+    const skill = await Skill.create({ name: 'Clockwork Testing', slug: 'clockwork-testing' });
+    const deadline = new Date(Date.now() + 120_000);
+    const { body: { data: job } } = await admin().post('/jobs', {
+      title: 'Timed catalog regression job', companyId, description: 'A complete listing for the catalog and deadline regression test.',
+      jobType: 'full_time', workMode: 'onsite', experienceLevel: 'entry', applyUrl: 'https://example.org/timed-catalog-regression',
+      lastDateToApply: deadline.toISOString(), batches: [2025],
+    }).expect(201);
+    const ids = { companyId: String(company._id), categoryId: String(category._id), locationIds: [String(location._id)], skillIds: [String(skill._id)] };
+    const edit = '/jobs/' + job.id;
+    await admin().patch(edit, { skillIds: ['64b000000000000000000000'] }).expect(400);
+    const response = await admin().patch(edit, { ...ids, skillIds: [...ids.skillIds, ...ids.skillIds], batches: [2024, 2026] }).expect(200);
+    expect(response.body.data).toMatchObject({ ...ids, companyName: company.name, batches: [2024, 2026], lastDateToApply: deadline.toISOString() });
+    await admin().post(edit + '/status', { action: 'schedule', publishAt: new Date(deadline.getTime() + 1000).toISOString() }).expect(409);
+    await admin().post(edit + '/status', { action: 'publish' }).expect(200);
+    const filtered = await request(app).get('/api/v1/jobs').query({
+      q: 'Clockwork', category: category.slug, location: location.slug, batch: 2026,
+    }).expect(200);
+    expect(filtered.body.data).toEqual([expect.objectContaining({ id: job.id, batches: [2024, 2026], skills: [expect.objectContaining({ slug: skill.slug })] })]);
+    expect(await Job.exists({ _id: job.id, ...publicJobFilter(deadline) })).toBeNull();
+    await jobRepository.expireOverdue(deadline);
+    expect((await Job.findById(job.id).orFail()).status).toBe('expired');
+    await admin().patch(edit, { lastDateToApply: new Date(Date.now() - 1000).toISOString() }).expect(200);
+    await admin().post(edit + '/status', { action: 'publish' }).expect(409);
+    await admin().patch(edit, { lastDateToApply: null }).expect(200);
+    await admin().post(edit + '/status', { action: 'publish' }).expect(200);
+    expect((await request(app).get('/api/v1/jobs/' + job.slug).expect(200)).body.data.lifecycle.canApply).toBe(true);
   });
 
   it('limits backup inspection to the Super Admin and verifies only named, completed archives', async () => {
@@ -153,6 +216,29 @@ describe('admin workspaces', () => {
       expect.objectContaining({ action: 'job.reject', changes: expect.objectContaining({ after: { status: 'rejected', reason: 'Review the obligations in the listing.' } }) }),
       expect.objectContaining({ action: 'job.verify' }),
     ]));
+  });
+
+  it('lists Universal AI job drafts and requires fresh approval after editing approved content', async () => {
+    const company = await Company.findById(companyId).orFail();
+    const draft = await Job.create({
+      title: 'Universal AI approval regression', slug: 'universal-ai-approval-regression', company: company._id,
+      companyName: company.name, description: 'A complete imported job draft for checking its approval workflow.',
+      experienceLevel: 'entry', jobType: 'full_time', workMode: 'onsite', applyUrl: 'https://example.org/ai-approval-regression',
+      source: 'admin', status: 'draft', attribution: { sourceIdentifier: 'universal-ai:64b0000000000000000000aa' },
+    });
+    const id = String(draft._id);
+    const queue = await admin().get('/jobs?source=ai&status=draft').expect(200);
+    expect(queue.body.data).toEqual([expect.objectContaining({ id, importSessionId: '64b0000000000000000000aa' })]);
+    await admin().post(`/jobs/${id}/status`, { action: 'publish' }).expect(409);
+    await admin().post(`/jobs/${id}/status`, { action: 'submit_for_review' }).expect(200);
+    await admin().post(`/jobs/${id}/status`, { action: 'approve' }).expect(200);
+    const revised = await admin().patch(`/jobs/${id}`, { title: 'Corrected Universal AI draft' }).expect(200);
+    expect(revised.body.data.status).toBe('draft');
+    await admin().post(`/jobs/${id}/status`, { action: 'publish' }).expect(409);
+    await request(app).get('/api/v1/jobs/' + draft.slug).expect(404);
+    await admin().post(`/jobs/${id}/status`, { action: 'submit_for_review' }).expect(200);
+    await admin().post(`/jobs/${id}/status`, { action: 'approve' }).expect(200);
+    await admin().post(`/jobs/${id}/status`, { action: 'publish' }).expect(200);
   });
 
   it('archives and restores a company, preserving the profile and keeping scheduled references protected', async () => {

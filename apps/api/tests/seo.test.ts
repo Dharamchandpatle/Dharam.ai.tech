@@ -413,6 +413,15 @@ describe('admin SEO overview', () => {
     expect(data.expiredListingsHidden).toBeGreaterThanOrEqual(1);
   });
 
+  it('refreshes sitemap data only for staff with SEO configuration permission', async () => {
+    await request(app).post('/api/v1/admin/seo/sitemaps/refresh').set('Cookie', analystCookie).expect(403);
+    const res = await request(app).post('/api/v1/admin/seo/sitemaps/refresh').set('Cookie', superCookie).expect(200);
+    expect(res.body.data.totalUrls).toBeGreaterThan(0);
+    expect(res.body.data.generatedAt).toEqual(expect.any(String));
+    expect(res.body.data.totalUrls).toBe(res.body.data.sitemaps.reduce((sum: number, row: { urls: number }) => sum + row.urls, 0));
+    expect(res.body.data.sitemaps.every((row: { generatedAt: string | null }) => Boolean(row.generatedAt))).toBe(true);
+  });
+
   it('reports published articles with no description and duplicate titles', async () => {
     const base = { content: 'Body text for a metadata check article that is long enough to publish.', category: ARTICLE_CATEGORIES[0], author: owner, tags: [], status: 'published' };
     await Article.create({ ...base, title: 'Duplicate Metadata Title', slug: 'dup-meta-one', publishedAt: past(1) } as never);

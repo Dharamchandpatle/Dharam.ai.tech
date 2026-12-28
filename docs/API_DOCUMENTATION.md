@@ -172,6 +172,7 @@ Every route under `/admin` first requires a staff session, so an unauthenticated
 |---|---|---|
 | Jobs | `GET /admin/jobs`, `POST /admin/jobs`, `GET`/`PATCH /admin/jobs/:id`, `POST /admin/jobs/:id/feature`, `POST /admin/jobs/:id/duplicate`, `POST /admin/jobs/:id/status`, `GET /admin/jobs/:id/history`, `POST /admin/jobs/bulk` | `job:read`, `job:create`, `job:update`, `job:publish`, `job:delete` |
 | Submissions | `GET /admin/submissions`, `GET /admin/submissions/:id`, `POST /admin/submissions/:id/decision` | `submission:read`, `submission:approve` |
+| Submission publication | `POST /admin/submissions/:id/publish` | `submission:read` and `job:publish` |
 | Reports | `GET /admin/reports`, `PATCH /admin/reports/:id` | `report:read`, `report:update` |
 | Companies | `/admin/companies` (list, duplicates, create, detail, update, delete) | `company:read`, `company:update`, `company:manage` |
 | Company verification | `GET /admin/company-verifications`, `POST /admin/company-verifications/:id/decision` | `company:read`, `company:manage` |
