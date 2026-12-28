@@ -8,7 +8,7 @@
     "build": "tsup",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --configLoader runner",
     "test:watch": "vitest",
     "db:seed": "tsx src/db/seed-cli.ts",
     "db:indexes": "tsx src/db/sync-indexes.ts",

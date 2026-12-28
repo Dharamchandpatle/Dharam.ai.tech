@@ -73,6 +73,8 @@ Employer accounts may have several company memberships or none. The public compa
 
 ## Data and rollout
 
+Security grants, staff session revocation, audit limitations and deployment responsibilities are summarized in the [Admin security guide](ADMIN_SECURITY_GUIDE.md).
+
 The workflow uses the existing submission, job, report, company, account, role and audit models. New optional fields preserve the actual submission time, the previous submission or reviewed field snapshot, and company verification evidence and decision notes. Existing records use their original dates and notes where newer fields are absent. No backfill or index migration is required.
 
 API clients that formerly published by sending `decision: approve` now send an explicit `POST /api/v1/admin/submissions/:id/publish` after approval. The review and publishing permissions are checked separately. Older records already marked published remain linked to their jobs.

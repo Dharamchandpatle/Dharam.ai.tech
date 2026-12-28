@@ -1,5 +1,17 @@
 # Admin and CMS verification report
 
+## Final regression audit — 28 December 2026
+
+This section supersedes earlier release-gate claims below for the final audit. It records the current workspace, not a deployed system.
+
+- `npm run verify` was attempted. TypeScript and ESLint passed; Vitest failed before startup because esbuild could not traverse outside the Windows sandbox. API and web test scripts now use `--configLoader runner`. Full suite results will be recorded after completion.
+- Focused final regressions for sitemap refresh/permission, blocked outbound checks, and import retry/privacy passed 108/108 tests across 3 API files on isolated MongoDB 7.0.24. This is not the full suite.
+- No production database, mail recipient, external provider, live Gemini call, or hosted site was used. AI/browser tests use local fixtures. Production worker configuration and public rendering remain deployment checks.
+- The tracker has no original report text for E19–E28 and K01–K07. Those IDs cannot be reproduced from repository evidence and are recorded as Not Reproducible (original observation unavailable).
+- Staff 2FA is absent in the implemented authentication flow. The Admin security guide records it as unresolved instead of treating other session controls as a substitute.
+
+## Earlier phase notes
+
 Date: 3 December 2026. API tests run against an isolated MongoDB test database, never the operator's Atlas data.
 
 ## Completed so far

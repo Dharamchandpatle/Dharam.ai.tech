@@ -1,5 +1,11 @@
 # DharamAiTech project status
 
+## Final Admin CMS QA — 28 December 2026
+
+Focused SEO and import regressions passed 108/108 API tests; workspace TypeScript checks passed. The initial repository-wide `npm run verify` reached lint successfully but Vitest failed before startup because the Windows sandbox blocked esbuild config loading. Workspace test scripts now pass `--configLoader runner`; full-suite and isolated Playwright fixture outcomes are recorded in [the audit report](ADMIN_CMS_TEST_REPORT.md) when complete.
+
+No production data or provider was used. The API starts the MongoDB-leased scheduler, so keep a connected API worker running. Production sitemap counts, scheduler heartbeat, browser cookies, Resend delivery and Gemini behavior require deployment verification. Staff 2FA is not implemented. See [Admin security](ADMIN_SECURITY_GUIDE.md), [Admin workflow](ADMIN_WORKFLOW_GUIDE.md) and the [E/K tracker](qa/ADMIN_CMS_BUG_TRACKER.md).
+
 Updated 10 December 2026.
 
 ## Universal AI Importer
