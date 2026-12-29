@@ -20,9 +20,9 @@ Replace `example.in` with your domain everywhere.
 ## 1. MongoDB Atlas **[operator]**
 
 1. Create a project and an **M10 or higher** cluster in the Mumbai (`aws-ap-south-1`) or Singapore region, the same region as Render. M0 free clusters have no continuous backup, so they are not suitable for production.
-2. **Database user**: create a user for the API with the `readWrite` role on the `jobsetu` database only. Do not use the Atlas project owner. Generate a password of at least 32 random characters.
+2. **Database user**: use an Atlas database user with the `readWrite` role on the `DharamAiTech` database only. Do not use the Atlas project owner.
 3. **Network access**: add the Render outbound addresses for your region from Render's documentation, rather than `0.0.0.0/0`. If you use `0.0.0.0/0` while you configure this, rotate the database password once the allowlist is in place.
-4. **Connection string**: copy the `mongodb+srv://` string, set the database name to `jobsetu`, and keep `retryWrites=true&w=majority`. This value goes into Render as `MONGODB_URI` (§4), never into a `VITE_` variable or a committed file.
+4. **Connection string**: copy the Atlas `mongodb+srv://` string into Render as `MONGODB_URI`, with `/DharamAiTech` before the query options. Follow the [production Atlas setup](PRODUCTION_DEPLOYMENT_GUIDE.md#1-prepare-mongodb-atlas) for the full URI format.
 5. **Backups**: enable **Continuous Cloud Backup** (point-in-time restore) or, at minimum, a scheduled snapshot policy with 7 daily and 4 weekly retained. Record the retention you chose in your operations notes.
 6. **Restore test**: before launch, restore a snapshot into a new temporary cluster and confirm `jobs`, `companies` and `admins` have documents. Delete the temporary cluster afterwards.
 7. **Alerts**: enable Atlas alerts for connections above 80%, replication lag and disk above 80%.
@@ -70,7 +70,7 @@ Logs are written as JSON to stdout (`pino`), so Render's log stream and any log 
 | `NODE_ENV` | `production` | no | Enables the production guards |
 | `NODE_VERSION` | `20.19.4` | no | Set in `render.yaml` |
 | `TRUST_PROXY` | `1` | no | One Render proxy hop |
-| `MONGODB_URI` | Atlas `mongodb+srv://` string | **yes** | §1 |
+| `MONGODB_URI` | Atlas `mongodb+srv://` URI with `/DharamAiTech` | **yes** | §1 |
 | `MONGODB_IN_MEMORY` | `false` (or unset) | no | Refused when `true` in production |
 | `MONGODB_AUTO_INDEX` | `false` | no | Indexes come from the pre-deploy step |
 | `WEB_APP_URL` | `https://www.example.in` | no | Used in reset and verification links, sitemap URLs and the robots file |

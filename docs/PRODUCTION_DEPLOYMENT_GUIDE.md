@@ -4,12 +4,12 @@ The GitHub repository supplies both deployments. Render runs the Express API and
 
 ## 1. Prepare MongoDB Atlas
 
-1. Identify the existing cluster and **exact application database name**. Back up that database and record the expected counts for staff accounts, jobs, companies and published CMS records before the cutover.
+1. Use the existing Atlas cluster and the `DharamAiTech` database. Back up that database and record the expected counts for staff accounts, jobs, companies and published CMS records before the cutover.
 2. Create or reuse an Atlas database user with `readWrite` on that database. The Render pre-deploy step requires permission to create indexes. Add the IP ranges shown on the Render service's **Connect → Outbound** panel to the Atlas project's **Network Access** IP access list. Temporarily add the operator's IP if running a first-time bootstrap from a workstation.
-3. Use Atlas **Connect → Drivers** to obtain an SRV connection string. URL-encode reserved characters in credentials and keep the existing database name in the path. Store the complete URI in Render's `MONGODB_URI`.
+3. Use Atlas **Connect → Drivers** to obtain the SRV connection string for the existing cluster. Replace the template's `/` before `?` with `/DharamAiTech`. Keep the Atlas query options and percent-encode reserved characters in credentials. Store the complete URI without quotes as `MONGODB_URI` in the Render dashboard. Production requires the exact database name in the path and TLS verification.
 
    ```text
-   mongodb+srv://<user>:<encoded-password>@<cluster>.mongodb.net/<existing-db>?retryWrites=true&w=majority
+   mongodb+srv://<user>:<encoded-password>@<atlas-host>/DharamAiTech?retryWrites=true&w=majority
    ```
 
 4. For a move from another database, restore a verified backup into the intended Atlas database before switching traffic. A URI with a different database name points to a different set of collections and accounts. Leave `MONGODB_IN_MEMORY=false` and use the existing production secrets and credentials during cutover. [Render's Atlas setup](https://render.com/docs/connect-to-mongodb-atlas) · [Render outbound IP addresses](https://render.com/docs/outbound-ip-addresses)
@@ -68,7 +68,7 @@ After approval, import the same GitHub repository. Set **Root Directory** to `ap
 Enter secrets in the Render environment UI and keep those values out of GitHub, Vercel and any `VITE_` variable. Production reads the process environment. The checked-in `.env.example` files are for local setup.
 
 - **Required secrets** `MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `RESEND_API_KEY`. Reuse the existing JWT pair for an existing service. On a new service, generate two separate random values of at least 32 characters. Run `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` twice in a private terminal and store each result directly in Render.
-- **Required origins and sender** `WEB_APP_URL=https://www.example.com`, `PUBLIC_API_ORIGIN=https://api.example.com`, `MAIL_FROM=DharamAiTech <no-reply@mail.example.com>`. Use an address on the verified Resend domain.
+- **Required origins and sender** Set `WEB_APP_URL` to the deployed frontend's HTTPS origin and `PUBLIC_API_ORIGIN=https://dharam-ai-tech.onrender.com` for the existing Render service. Set `MAIL_FROM` to a sender on the verified Resend domain, such as `DharamAiTech <no-reply@mail.example.com>`.
 - **Set by the Blueprint** `NODE_ENV=production`, `NODE_VERSION` set to `>=22.0.0 <23.0.0`, `MONGOMS_DISABLE_POSTINSTALL=true`, `TRUST_PROXY=1`, `MONGODB_IN_MEMORY=false`, `MONGODB_AUTO_INDEX=false`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=lax`, `MAIL_TRANSPORT=resend`. `PORT` is provided by Render. `MONGOMS_DISABLE_POSTINSTALL` skips the development MongoDB binary download during dependency installation.
 - **Optional access and deployment settings** `CORS_ORIGINS`, `COOKIE_DOMAIN`, `JWT_ACCESS_TTL` (15m), `JWT_REFRESH_TTL` (7d), `BCRYPT_SALT_ROUNDS` (12), `LOG_LEVEL` (info), `SERVICE_NAME` (jobsetu-api), `BACKUP_DIR` (operator archive inventory).
 - **Optional account policies** `ALLOW_USER_REGISTRATION`, `ALLOW_EMPLOYER_REGISTRATION`, `REQUIRE_VERIFIED_JOBSEEKER_WORKSPACE`, `REQUIRE_STAFF_JOB_REVIEW`, `REQUIRE_APPROVED_EMPLOYER_SUBMISSIONS`.

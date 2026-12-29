@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { durationToMs } from '../utils/duration';
 
@@ -31,6 +32,28 @@ const csv = z
   );
 
 const DEV_SECRET = 'dev-only-insecure-secret-change-me-0123456789';
+const PRODUCTION_DATABASE = 'DharamAiTech';
+
+function isProductionAtlasUri(uri: string | undefined): boolean {
+  if (!uri || uri.includes('#')) return false;
+
+  try {
+    const url = new URL(uri);
+    if (decodeURIComponent(url.pathname) !== `/${PRODUCTION_DATABASE}`) return false;
+
+    // The driver constructor validates the URI and its options without opening a connection.
+    const options = new mongoose.mongo.MongoClient(uri).options;
+    return Boolean(options.srvHost && /\.mongodb\.net\.?$/i.test(options.srvHost))
+      && options.dbName === PRODUCTION_DATABASE
+      && options.tls
+      && options.rejectUnauthorized !== false
+      && options.checkServerIdentity === undefined;
+  } catch {
+    // Driver errors can contain credential text. Report only the schema's fixed message.
+    return false;
+  }
+}
+
 const origin = z.string().trim().url().refine((value) => {
   const url = URL.canParse(value) ? new URL(value) : null;
   return url && ['http:', 'https:'].includes(url.protocol) && (value === url.origin || value === `${url.origin}/`);
@@ -157,9 +180,12 @@ const schema = z
       });
     }
     if (env.NODE_ENV !== 'production') return;
-    const atlas = env.MONGODB_URI && URL.canParse(env.MONGODB_URI) ? new URL(env.MONGODB_URI) : null;
-    if (atlas?.protocol !== 'mongodb+srv:' || !atlas.hostname.endsWith('.mongodb.net') || !/^\/[^/]+$/.test(atlas.pathname)) {
-      ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Set a MongoDB Atlas mongodb+srv URI with the existing database name' });
+    if (!isProductionAtlasUri(env.MONGODB_URI)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MONGODB_URI'],
+        message: `Use a MongoDB Atlas mongodb+srv URI with /${PRODUCTION_DATABASE} before the query options and TLS verification enabled`,
+      });
     }
     if (env.MONGODB_IN_MEMORY) {
       ctx.addIssue({ code: 'custom', path: ['MONGODB_IN_MEMORY'], message: 'Not allowed in production' });

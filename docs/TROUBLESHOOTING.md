@@ -19,6 +19,7 @@ The process lists every problem, for example:
 Fix each listed variable in the Render dashboard (`docs/DEPLOYMENT_GUIDE.md` §4.1). The API will not start with development secrets, an in-memory database or insecure cookies in production. This is deliberate.
 
 Other messages you may see:
+- `MONGODB_URI`: startup validation runs before connecting. On Render, confirm the existing Atlas `mongodb+srv://` URI contains `/DharamAiTech` before the query string, with percent-encoded credentials and TLS verification enabled. See [production Atlas setup](PRODUCTION_DEPLOYMENT_GUIDE.md#1-prepare-mongodb-atlas).
 - `Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI together (or none)`: set all three or remove all three.
 - `JWT_ACCESS_SECRET: Set a strong secret in production`: the value starts with the development secret. Let Render generate one.
 
@@ -27,8 +28,8 @@ You are running without `JWT_*_SECRET` set. Run `npm run setup` locally. In prod
 
 ### `/health/ready` returns 503 or Render marks the deploy as failed
 The API cannot reach MongoDB. Check, in order:
-1. `MONGODB_URI` is set and is the Atlas `mongodb+srv://` string, with the password URL-encoded (special characters such as `@`, `:`, `/` must be percent-encoded).
-2. The Atlas database user exists and has `readWrite` on `jobsetu`.
+1. `MONGODB_URI` is the Atlas `mongodb+srv://` URI for `DharamAiTech`, with reserved characters in credentials percent-encoded.
+2. The Atlas database user exists and has `readWrite` on `DharamAiTech`.
 3. Atlas **Network Access** allows the Render egress addresses for your region. Atlas refuses connections from addresses not on its list, and the error appears only in the API logs as a server selection timeout.
 4. The cluster is not paused (M0 clusters pause when idle).
 

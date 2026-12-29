@@ -12,7 +12,7 @@ Use the same persistent MongoDB database for the API and the first staff account
 | `SEED_ADMIN_PASSWORD` | for creation and rotation | At least 12 characters and at most 72 UTF-8 bytes. Stored as a bcrypt hash using `BCRYPT_SALT_ROUNDS` (default 12). |
 | `SEED_ADMIN_NAME` | optional | Display name. Defaults to `Platform Admin`. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | optional aliases | These take precedence over the corresponding `SEED_ADMIN_*` values when set. |
-| `MONGODB_URI` | yes | Use the API's Atlas URI with the application database in the path, such as `/jobsetu` before the query string. |
+| `MONGODB_URI` | yes | Use the same database as the API. For production, use the existing Atlas URI with `/DharamAiTech` before the query string. |
 | `MONGODB_IN_MEMORY` | set to `false` | The seed and bootstrap commands require a persistent connection. Production rejects in-memory mode at startup. |
 | `WEB_APP_URL`, `CORS_ORIGINS` | for browser sign-in and recovery | Set the web origin in `WEB_APP_URL`; if you specify `CORS_ORIGINS`, include that exact origin. |
 | `RESEND_API_KEY`, `MAIL_FROM` | yes in production | Sends the reset email. `MAIL_FROM` must use a verified domain. |
