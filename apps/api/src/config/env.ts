@@ -32,9 +32,9 @@ const csv = z
   );
 
 const DEV_SECRET = 'dev-only-insecure-secret-change-me-0123456789';
-const PRODUCTION_DATABASE = 'DharamAiTech';
+export const PRODUCTION_DATABASE = 'DharamAiTech';
 
-function isProductionAtlasUri(uri: string | undefined): boolean {
+export function isProductionAtlasUri(uri: string | undefined): boolean {
   if (!uri || uri.includes('#')) return false;
 
   try {

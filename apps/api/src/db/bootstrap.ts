@@ -1,4 +1,5 @@
 import { emailSchema } from '@jobsetu/shared';
+import type { ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { logger } from '../config/logger';
 import { Admin, Category, Location, Role, Session, Skill, SystemSetting } from '../models';
@@ -37,6 +38,8 @@ const seedName = z.string().trim().min(2).max(80);
 export interface SuperAdminOptions {
   rotatePassword?: boolean;
   promoteExisting?: boolean;
+  createOnly?: boolean;
+  session?: ClientSession;
 }
 
 export interface SuperAdminResult {
@@ -54,9 +57,13 @@ export interface SuperAdminResult {
  */
 export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS.ProcessEnv = process.env): Promise<SuperAdminResult> {
   const configured = readSuperAdminEnv(env);
-  const role = await Role.findOne({ slug: 'super_admin' }).select('_id').lean();
+  const session = opts.createOnly ? opts.session : undefined;
+  const role = await Role.findOne({ slug: 'super_admin' }).session(session ?? null).select('_id').lean();
   if (!role) throw new Error('super_admin role is missing. Run syncRbac first.');
 
+  if (opts.createOnly && (opts.rotatePassword || opts.promoteExisting)) {
+    return { action: 'conflict', message: 'Create-only setup does not support account recovery.' };
+  }
   if (opts.promoteExisting && !opts.rotatePassword) {
     return { action: 'conflict', message: 'Promotion requires --promote-existing and --rotate-password together.' };
   }
@@ -71,10 +78,16 @@ export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS
   const parsedEmail = emailSchema.safeParse(configured.email);
   if (!parsedEmail.success) return { action: 'conflict', message: 'Set a valid SEED_ADMIN_EMAIL or ADMIN_EMAIL.' };
   const email = parsedEmail.data;
-  const account = await Admin.findOne({ email }).select('role status emailVerifiedAt credentialVersion').lean();
+  const accounts = Admin.find({ email }).session(session ?? null).select('email role status emailVerifiedAt credentialVersion isDeleted');
+  if (opts.createOnly) accounts.setOptions({ withDeleted: true }).collation({ locale: 'en', strength: 2 });
+  const [account, duplicate] = await accounts.limit(opts.createOnly ? 2 : 1).lean();
+  if (opts.createOnly && (duplicate || (account && (account.isDeleted !== false || account.email !== email)))) {
+    return { action: 'conflict', message: 'Existing staff records match this email, including legacy or deleted records. Review them before provisioning.' };
+  }
   const isSuperAdmin = account?.role?.equals(role._id) ?? false;
 
-  if (!isSuperAdmin && await Admin.exists({ role: role._id })) {
+  const otherSuperAdmin = opts.createOnly ? { role: role._id, isDeleted: { $ne: true } } : { role: role._id };
+  if (!isSuperAdmin && await Admin.exists(otherSuperAdmin).session(session ?? null)) {
     return { action: 'conflict', message: 'A Super Admin already exists under another email. Use that account or manage staff in the admin console.' };
   }
   if (account && !isSuperAdmin && !opts.promoteExisting) {
@@ -94,6 +107,12 @@ export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS
     const repairs: { status?: 'active'; emailVerifiedAt?: Date } = {};
     if (account.status !== 'active') repairs.status = 'active';
     if (!account.emailVerifiedAt) repairs.emailVerifiedAt = new Date();
+
+    if (opts.createOnly) {
+      return Object.keys(repairs).length
+        ? { action: 'conflict', email, message: 'The existing Super Admin needs account recovery. Create-only setup preserves it.' }
+        : { action: 'unchanged', email, message: 'An active, verified Super Admin already exists for this email.' };
+    }
 
     if (opts.rotatePassword && password.success) {
       const update = await Admin.updateOne(
@@ -137,13 +156,13 @@ export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS
   const name = seedName.safeParse(configured.name);
   if (!name.success) return { action: 'conflict', message: 'Set SEED_ADMIN_NAME or ADMIN_NAME to a display name of 2–80 characters.' };
   if (!password.success) return { action: 'conflict', message: 'A valid Super Admin seed password is required.' };
-  // Enforce the staff-email index even when automatic index creation is disabled in production.
-  await Admin.createIndexes();
+  // The transactional caller verifies the unique index before it starts the transaction.
+  if (!session) await Admin.createIndexes();
   const now = new Date();
   const created = await Admin.updateOne(
     { email },
     { $setOnInsert: { name: name.data, email, role: role._id, status: 'active', emailVerifiedAt: now, passwordHash: await hashPassword(password.data), createdAt: now, updatedAt: now } },
-    { upsert: true, runValidators: true, timestamps: false },
+    { upsert: true, runValidators: true, timestamps: false, session },
   );
   if (!created.upsertedId) {
     return { action: 'conflict', message: 'A staff account with that email appeared during setup. Run the command again to check its role.' };
@@ -153,7 +172,7 @@ export async function ensureSuperAdmin(opts: SuperAdminOptions = {}, env: NodeJS
     action: 'admin.super_admin_created',
     resource: { type: 'Admin', id: created.upsertedId },
     metadata: { email },
-  });
+  }, session);
   return { action: 'created', email, message: 'Super Admin created. Remove the seed password from the environment.' };
 }
 

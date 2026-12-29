@@ -62,7 +62,7 @@ export async function recordAudit(entry: AuditEntry, session?: ClientSession): P
       requestId: entry.context?.requestId ?? null,
     }).save({ session });
   } catch (err) {
-    logger.error({ err, action: entry.action }, 'Failed to write audit log');
+    logger.error({ errorType: err instanceof Error ? err.name : 'UnknownError', action: entry.action }, 'Failed to write audit log');
     if (session) throw err;
   }
 }
